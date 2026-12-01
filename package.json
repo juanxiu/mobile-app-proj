@@ -14,5 +14,9 @@
   "devDependencies": {
     "@types/node": "24.19.4",
     "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "esbuild-wasm": "0.28.2",
+    "p-memoize": "8.0.0"
   }
 }
