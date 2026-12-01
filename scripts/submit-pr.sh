@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -eu
+set -euo pipefail
 
 usage() {
   cat <<'HELP'
@@ -31,8 +31,12 @@ name=${repo#*/}
 # 동일 저장소·브랜치 쌍의 열린 PR을 우선한다. 끝난 PR은 같은 커밋만 재사용한다.
 find_pr() {
   gh api --method GET "repos/$repo/pulls" -f head="$owner:$branch" -f base="$base" \
-    -f state=all -f sort=created -f direction=desc -F per_page=100 --paginate --slurp \
-    --jq "flatten | (map(select(.state == \"open\")) + map(select(.head.sha == \"$local_sha\"))) | .[0] // empty | [.number, .head.sha] | @tsv"
+    -f state=all -f sort=created -f direction=desc -F per_page=100 --paginate \
+    --jq '.[] | [.number, .head.sha, .state] | @tsv' | \
+    awk -v sha="$local_sha" 'BEGIN { FS = OFS = "\t" }
+      $3 == "open" && !active { active = $1 OFS $2 }
+      $2 == sha && !same { same = $1 OFS $2 }
+      END { if (active) print active; else if (same) print same }'
 }
 
 match=$(find_pr)
