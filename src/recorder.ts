@@ -7,8 +7,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const PRE_ROLL_MS = 3_000;
 const POST_ROLL_MS = 3_000;
+const CAMERA_START_TIMEOUT_MS = 30_000;
+const POST_ROLL_GRACE_MS = 12_000;
+const PLAYLIST_POLL_INTERVAL_MS = 100;
+const MS_PER_SECOND = 1_000;
+const HLS_DURATION_TAG = '#EXTINF:';
+const HLS_PROGRAM_DATE_TIME_TAG = '#EXT-X-PROGRAM-DATE-TIME:';
 
-type Segment = { name: string; start: number; end: number };
+type Segment = { name: string; startMs: number; endMs: number };
 export type RecordedClip = { filename: string; occurredAt: string };
 type RecorderOptions = {
   outputDir: string;
@@ -25,14 +31,17 @@ async function readSegments(playlist: string): Promise<Segment[]> {
     throw error;
   });
   const segments: Segment[] = [];
-  let start = NaN;
-  let duration = NaN;
+  let startMs = NaN;
+  let durationMs = NaN;
   for (const line of contents.split(/\r?\n/)) {
-    if (line.startsWith('#EXTINF:')) duration = parseFloat(line.slice(8)) * 1000;
-    else if (line.startsWith('#EXT-X-PROGRAM-DATE-TIME:')) start = Date.parse(line.slice(25));
-    else if (/^frame-\d+\.ts$/.test(line) && Number.isFinite(start) && duration > 0) {
-      segments.push({ name: line, start, end: start + duration });
-      start = duration = NaN;
+    if (line.startsWith(HLS_DURATION_TAG)) {
+      durationMs = parseFloat(line.slice(HLS_DURATION_TAG.length)) * MS_PER_SECOND;
+    } else if (line.startsWith(HLS_PROGRAM_DATE_TIME_TAG)) {
+      startMs = Date.parse(line.slice(HLS_PROGRAM_DATE_TIME_TAG.length));
+    } else if (/^frame-\d+\.ts$/.test(line) && Number.isFinite(startMs) && durationMs > 0) {
+      segments.push({ name: line, startMs, endMs: startMs + durationMs });
+      startMs = NaN;
+      durationMs = NaN;
     }
   }
   return segments;
@@ -93,23 +102,23 @@ export async function startRecorder(options: RecorderOptions) {
     if (cameraFailure) throw cameraFailure;
   }
   async function waitForSegments(ready: (segments: Segment[]) => boolean, timeoutMs: number) {
-    const deadline = performance.now() + timeoutMs;
-    while (performance.now() < deadline) {
+    const deadlineMs = performance.now() + timeoutMs;
+    while (performance.now() < deadlineMs) {
       checkCamera();
       const segments = await readSegments(join(work, 'live.m3u8'));
       if (segments.length && ready(segments)) return segments;
-      await delay(100);
+      await delay(PLAYLIST_POLL_INTERVAL_MS);
     }
     throw new Error('카메라 프레임이 제시간에 도착하지 않았습니다. 영상 입력과 카메라 권한을 확인하세요.');
   }
-  async function save(trigger: number): Promise<RecordedClip> {
-    const start = trigger - PRE_ROLL_MS;
-    const end = trigger + POST_ROLL_MS;
-    const segments = await waitForSegments((list) => list.at(-1)!.end >= end, POST_ROLL_MS + 12_000);
-    if (segments[0].start > start) throw new Error('충격 직전 영상이 임시 보관 구간을 벗어났습니다.');
-    const selected = segments.filter(segment => segment.end > start && segment.start < end);
+  async function save(occurredAtMs: number): Promise<RecordedClip> {
+    const clipStartMs = occurredAtMs - PRE_ROLL_MS;
+    const clipEndMs = occurredAtMs + POST_ROLL_MS;
+    const segments = await waitForSegments((list) => list.at(-1)!.endMs >= clipEndMs, POST_ROLL_MS + POST_ROLL_GRACE_MS);
+    if (segments[0].startMs > clipStartMs) throw new Error('충격 직전 영상이 임시 보관 구간을 벗어났습니다.');
+    const selected = segments.filter(segment => segment.endMs > clipStartMs && segment.startMs < clipEndMs);
     if (!selected.length) throw new Error('충격 시각에 해당하는 영상이 없습니다.');
-    const occurredAt = new Date(trigger).toISOString();
+    const occurredAt = new Date(occurredAtMs).toISOString();
     const filename = `impact-${occurredAt.replace(/[:.]/g, '-')}-${randomUUID()}.mp4`;
     const partial = join(outputDir, `.${filename}.partial.mp4`);
     const snapshot = await mkdtemp(join(work, 'clip-'));
@@ -119,9 +128,11 @@ export async function startRecorder(options: RecorderOptions) {
       const manifest = selected.map(({ name }) => `file '${name}'\n`).join('');
       await writeFile(join(snapshot, 'inputs.txt'), manifest);
       checkCamera();
+      const offsetSeconds = (clipStartMs - selected[0].startMs) / MS_PER_SECOND;
+      const durationSeconds = (PRE_ROLL_MS + POST_ROLL_MS) / MS_PER_SECOND;
       conversion = runFfmpeg(ffmpegPath, [
-        '-f', 'concat', '-i', 'inputs.txt', '-ss', ((start - selected[0].start) / 1000).toFixed(3),
-        '-t', String((PRE_ROLL_MS + POST_ROLL_MS) / 1000), '-an', '-c:v', 'libx264',
+        '-f', 'concat', '-i', 'inputs.txt', '-ss', offsetSeconds.toFixed(3),
+        '-t', String(durationSeconds), '-an', '-c:v', 'libx264',
         '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', partial,
       ], snapshot);
       await conversion.done;
@@ -151,8 +162,8 @@ export async function startRecorder(options: RecorderOptions) {
   signal?.addEventListener('abort', onAbort, { once: true });
   try {
     await waitForSegments((list) =>
-      list.at(-1)!.end - list[0].start >= PRE_ROLL_MS && list[0].start <= Date.now() - PRE_ROLL_MS,
-    30_000);
+      list.at(-1)!.endMs - list[0].startMs >= PRE_ROLL_MS && list[0].startMs <= Date.now() - PRE_ROLL_MS,
+    CAMERA_START_TIMEOUT_MS);
     return { capture, close };
   } catch (error) {
     await close();

@@ -2,7 +2,37 @@
 
 맥북을 블랙박스처럼 사용해 충격 전후 영상을 아이폰 Safari에서 확인하는 데모입니다. 스크립트가 충격 한 번을 재현하면 맥북은 내장 카메라로 찍은 직전 3초와 직후 3초를 MP4 한 편으로 저장합니다. 아이폰에 영상이 준비되면 **영상 재생**을 눌러 확인합니다.
 
-충격 전후를 담은 MP4 원본의 저장 위치는 맥북의 `~/Movies/mobile-app-proj/`입니다.
+## 시스템 아키텍처
+
+맥북은 MP4 저장을 마치면 같은 Wi-Fi에 연결된 아이폰에 SSE로 영상 주소를 알립니다. Safari는 HTTP 범위 요청(Range)으로 재생에 필요한 구간을 받아옵니다.
+
+```mermaid
+flowchart TB
+    accTitle: 맥북에서 충격 전후 영상을 저장하고 아이폰에서 재생하는 흐름
+    accDescr: 맥북의 녹화기가 카메라 영상과 충격 시각으로 MP4를 저장한다. Node.js 서버가 아이폰 Safari에 영상 주소를 알리면 Safari가 영상 데이터를 요청해 재생한다.
+
+    subgraph mac["맥북"]
+        camera["내장 카메라"] --> buffer["FFmpeg · 최근 영상 보관"]
+        csv["모의 가속도 CSV"] --> detect["macimu · 충격 감지"]
+        buffer -->|영상 조각| clip["충격 전후 3초씩 MP4로 저장"]
+        detect -->|충격 시각| clip
+        clip --> server["Node.js 수신 서버"]
+    end
+
+    subgraph phone["아이폰 · Safari"]
+        inbox["새 영상 표시"] -->|재생 버튼| player["영상 재생"]
+    end
+
+    server -.->|SSE · 영상 주소| inbox
+    server -->|HTTP Range · MP4| player
+
+    style mac fill:transparent,stroke:#87999b
+    style phone fill:transparent,stroke:#87999b
+    classDef result fill:#195c55,stroke:#4e8981,color:#ffffff
+    class clip,player result
+```
+
+**영상 저장 위치**는 맥북의 `~/Movies/mobile-app-proj/`입니다. 서버를 다시 시작하면 이 폴더에서 가장 최근에 저장한 MP4를 찾습니다.
 
 ## 오픈소스
 

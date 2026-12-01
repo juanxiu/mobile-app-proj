@@ -40,12 +40,12 @@ async function main() {
     });
     try {
       console.log('모의 가속도 데이터를 재생합니다.');
-      const occurredAt = await replayImpact(python, controller.signal);
+      const occurredAtMs = await replayImpact(python, controller.signal);
       console.log('충격을 감지했습니다. 직후 장면까지 저장합니다.');
-      const event = await recorder.capture(occurredAt);
+      const clip = await recorder.capture(occurredAtMs);
       if (controller.signal.aborted) return;
-      receiver.publish(event.filename);
-      console.log(`영상 준비 완료: ${join(directory, event.filename)}`);
+      receiver.publish(clip.filename);
+      console.log(`영상 준비 완료: ${join(directory, clip.filename)}`);
     } finally {
       await recorder.close();
     }
