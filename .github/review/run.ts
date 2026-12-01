@@ -68,13 +68,13 @@ async function review() {
 async function publish() {
   const report: ReviewReport = JSON.parse(process.env.REVIEW_REPORT!);
   const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH!, 'utf8'));
-  const { JENSHU_APP_ID, JENSHU_APP_SLUG, JENSHU_TOKEN } = process.env;
-  if (JENSHU_APP_ID && (!JENSHU_APP_SLUG || !JENSHU_TOKEN)) {
+  const { REVIEW_BOT_APP_ID, REVIEW_BOT_APP_SLUG, REVIEW_BOT_TOKEN } = process.env;
+  if (REVIEW_BOT_APP_ID && (!REVIEW_BOT_APP_SLUG || !REVIEW_BOT_TOKEN)) {
     throw new Error('젠슈봇 설치 토큰과 앱 이름을 확인할 수 없습니다.');
   }
-  const comments = JENSHU_APP_ID ? {
-    login: JENSHU_APP_SLUG + '[bot]',
-    api: (method: string, path: string, body?: unknown) => api(method, path, body, JENSHU_TOKEN),
+  const comments = REVIEW_BOT_APP_ID ? {
+    login: REVIEW_BOT_APP_SLUG + '[bot]',
+    api: (method: string, path: string, body?: unknown) => api(method, path, body, REVIEW_BOT_TOKEN),
   } : undefined;
   for (let attempt = 0; attempt < 16; attempt++) {
     const pr = await get('/pulls/' + report.number);

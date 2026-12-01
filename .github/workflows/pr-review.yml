@@ -57,18 +57,18 @@ jobs:
         with:
           node-version: 24
       - name: Authenticate 젠슈봇 for PR comments
-        id: jenshu
-        if: vars.JENSHU_APP_ID != ''
+        id: review-bot
+        if: vars.REVIEW_BOT_APP_ID != ''
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ vars.JENSHU_APP_ID }}
-          private-key: ${{ secrets.JENSHU_PRIVATE_KEY }}
+          app-id: ${{ vars.REVIEW_BOT_APP_ID }}
+          private-key: ${{ secrets.REVIEW_BOT_PRIVATE_KEY }}
           permission-pull-requests: write
       - name: Publish review and merge eligible PR
         run: node .github/review/run.ts publish
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          JENSHU_APP_ID: ${{ vars.JENSHU_APP_ID }}
-          JENSHU_APP_SLUG: ${{ steps.jenshu.outputs.app-slug }}
-          JENSHU_TOKEN: ${{ steps.jenshu.outputs.token }}
+          REVIEW_BOT_APP_ID: ${{ vars.REVIEW_BOT_APP_ID }}
+          REVIEW_BOT_APP_SLUG: ${{ steps.review-bot.outputs.app-slug }}
+          REVIEW_BOT_TOKEN: ${{ steps.review-bot.outputs.token }}
           REVIEW_REPORT: ${{ needs.review.outputs.report }}
