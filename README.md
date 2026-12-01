@@ -5,3 +5,11 @@
 ## 개발 참여
 
 작업 브랜치에서 PR을 열면 GitHub Copilot이 변경된 코드를 검토합니다. 리뷰 댓글에서 파일 위치와 심각도, 영향, 수정 제안을 확인할 수 있습니다. 리뷰가 끝나고 `critical` 항목이 0건이며 GitHub의 필수 검사가 통과하면 해당 커밋을 `main`에 스쿼시 머지합니다. [코드 리뷰 기준](.github/review-guidelines.md)
+
+작업 브랜치를 푸시하고 [PR 템플릿](.github/PULL_REQUEST_TEMPLATE.md)의 네 항목을 본문 파일에 채우세요. 다음 명령은 PR을 열고 실제로 머지될 때까지 기다립니다.
+
+```sh
+scripts/submit-pr.sh 'PR 제목' /path/to/pr-body.md
+```
+
+리뷰 게시와 머지 조건의 회귀 테스트는 Node.js 24에서 `node --test .github/review/publish.test.ts`로 실행합니다.
