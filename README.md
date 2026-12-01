@@ -4,7 +4,7 @@
 
 ## 시스템 아키텍처
 
-맥북은 MP4 저장을 마치면 같은 Wi-Fi에 연결된 아이폰에 SSE로 영상 주소를 알립니다. Safari는 HTTP 범위 요청(Range)으로 재생에 필요한 구간을 받아옵니다.
+실기기 데모에서는 **아이폰이 개인용 핫스팟을 열고 맥북이 그 Wi-Fi에 연결**됐습니다. 아이폰 Safari는 핫스팟이 맥북에 할당한 IP 주소로 접속합니다. 맥북의 Node.js 서버가 HTTPS로 수신 페이지와 영상 알림, MP4를 제공합니다.
 
 ```mermaid
 flowchart TB
@@ -16,7 +16,7 @@ flowchart TB
         csv["모의 가속도 CSV"] --> detect["macimu · 충격 감지"]
         buffer -->|영상 조각| clip["충격 전후 3초씩 MP4로 저장"]
         detect -->|충격 시각| clip
-        clip --> server["Node.js 수신 서버"]
+        clip --> server["Node.js HTTPS 서버"]
     end
 
     subgraph phone["아이폰 · Safari"]
@@ -24,7 +24,8 @@ flowchart TB
     end
 
     server -.->|SSE · 영상 주소| inbox
-    server -->|HTTP Range · MP4| player
+    player -->|Range · 필요한 바이트 요청| server
+    server -->|206 · MP4 구간 응답| player
 
     style mac fill:transparent,stroke:#87999b
     style phone fill:transparent,stroke:#87999b
@@ -33,6 +34,12 @@ flowchart TB
 ```
 
 **영상 저장 위치**는 맥북의 `~/Movies/mobile-app-proj/`입니다. 서버를 다시 시작하면 이 폴더에서 가장 최근에 저장한 MP4를 찾습니다.
+
+### 기기 간 통신
+
+1. **수신 화면을 엽니다.** 데모에서는 맥 터미널에 표시된 HTTPS 주소 전체를 QR로 옮겨 아이폰 Safari에서 열었습니다. 맥북은 주소에 담긴 연결 키를 확인하고 세션 쿠키를 설정한 뒤, 키가 없는 수신 페이지(`/`)로 이동시킵니다.
+2. **Safari가 새 영상을 기다립니다.** Safari는 `GET /events`로 연결을 열어 둡니다. 화면에 **맥북 연결됨**이 뜨면 알림을 받을 준비가 된 상태입니다. 맥북이 충격 전후 영상을 저장하면 이 연결로 영상 주소와 저장 시각을 보냅니다. 이 방식이 서버 전송 이벤트(SSE)입니다.
+3. **아이폰에서 영상을 재생합니다.** Safari는 알림에 담긴 `/clips/<파일명>` 주소로 필요한 바이트 범위(`Range`)를 요청하고, 맥북은 `206 Partial Content`로 해당 MP4 구간을 돌려줍니다. Safari는 미리 영상 정보를 읽을 수 있고, 사용자가 **영상 재생**을 누르면 충격 전후 6초를 보여 줍니다.
 
 ## 오픈소스
 
@@ -57,7 +64,7 @@ python3 -m venv .venv
 
 ### 아이폰용 HTTPS 인증서 준비
 
-맥북과 아이폰을 같은 Wi-Fi에 연결합니다. 맥 터미널에서 다음 명령으로 이 프로젝트 전용 인증기관(CA)과 서버 인증서를 만듭니다. `en0`은 맥의 Wi-Fi 인터페이스입니다. 기기마다 다를 수 있으니 `networksetup -listallhardwareports`에서 Wi-Fi의 `Device`를 확인하세요. [mkcert 사용법](https://github.com/FiloSottile/mkcert#mobile-devices)
+먼저 맥북을 아이폰의 개인용 핫스팟에 연결하거나, 두 기기를 서로 통신할 수 있는 같은 Wi-Fi에 연결합니다. 그 상태에서 맥 터미널의 다음 명령으로 프로젝트 전용 인증기관(CA)과 서버 인증서를 만듭니다. `en0`은 맥의 Wi-Fi 인터페이스입니다. 기기마다 다를 수 있으니 `networksetup -listallhardwareports`에서 Wi-Fi의 `Device`를 확인하세요. [mkcert 사용법](https://github.com/FiloSottile/mkcert#mobile-devices)
 
 ```sh
 tls_dir="$HOME/.config/mobile-app-proj/tls"
@@ -78,7 +85,7 @@ openssl x509 -in "$ca_dir/rootCA.pem" -outform DER -out "$tls_dir/mobile-app-pro
 
 ## 아이폰에서 영상 한 편 재생하기
 
-1. 맥북과 아이폰을 서로 통신할 수 있는 같은 Wi-Fi에 연결하고, 맥북 터미널에서 `npm start`를 실행합니다.
+1. 맥북이 인증서를 준비할 때 사용한 핫스팟 또는 Wi-Fi에 연결돼 있는지 확인하고, 터미널에서 `npm start`를 실행합니다.
 2. 터미널에 표시된 `https://` 수신 주소 전체를 아이폰 Safari에서 엽니다. 주소가 여러 개라면 맥북 Wi-Fi의 IP 주소가 포함된 것을 사용합니다. 인증서 경고 없이 수신 화면 상단에 **맥북 연결됨**이 표시되는지 확인합니다.
 3. 맥북 터미널에서 **Enter**를 한 번 누릅니다. macOS에서 처음 카메라 접근을 요청하면 허용합니다. 충격 직전 영상이 확보되면 스크립트가 모의 충격을 한 번 발생시키고 직후 구간까지 저장합니다.
 4. 아이폰에 **영상 재생**이 나타나면 눌러 재생합니다. 연결이 끊겼다가 다시 열어도 가장 최근 클립을 볼 수 있습니다. 시연이 끝나면 터미널에서 `Ctrl+C`로 서버를 종료합니다. 서버를 다시 실행하면 새 수신 주소가 발급되므로 아이폰에서 새 주소를 엽니다.
