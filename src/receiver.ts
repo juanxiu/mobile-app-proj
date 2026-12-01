@@ -81,6 +81,7 @@ export async function startReceiver({ directory, host, port, token, tls }: Recei
     ['/', 'index.html', 'text/html; charset=utf-8'],
     ['/receiver.css', 'receiver.css', 'text/css; charset=utf-8'],
     ['/receiver.js', 'receiver.js', 'text/javascript; charset=utf-8'],
+    ['/playback-position.js', 'playback-position.js', 'text/javascript; charset=utf-8'],
   ]) {
     const data = await readFile(new URL('../public/' + name, import.meta.url));
     assets.set(route, { data, type });
