@@ -8,12 +8,12 @@ const { GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_OUTPUT, GITHUB_EVENT_NAME } = pr
 const repo = process.env.GITHUB_API_URL + '/repos/' + GITHUB_REPOSITORY;
 const runUrl = process.env.GITHUB_SERVER_URL + '/' + GITHUB_REPOSITORY + '/actions/runs/' + process.env.GITHUB_RUN_ID;
 
-async function api(method: string, path: string, body?: unknown) {
+async function api(method: string, path: string, body?: unknown, token = GITHUB_TOKEN) {
   if (!path.startsWith('/') || path.startsWith('//')) throw new Error('잘못된 GitHub API 경로입니다.');
   const response = await fetch(repo + path, {
     method,
     headers: {
-      Authorization: 'Bearer ' + GITHUB_TOKEN, Accept: 'application/vnd.github+json',
+      Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json',
       'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28',
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -68,10 +68,18 @@ async function review() {
 async function publish() {
   const report: ReviewReport = JSON.parse(process.env.REVIEW_REPORT!);
   const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH!, 'utf8'));
+  const { JENSHU_APP_ID, JENSHU_APP_SLUG, JENSHU_TOKEN } = process.env;
+  if (JENSHU_APP_ID && (!JENSHU_APP_SLUG || !JENSHU_TOKEN)) {
+    throw new Error('젠슈봇 설치 토큰과 앱 이름을 확인할 수 없습니다.');
+  }
+  const comments = JENSHU_APP_ID ? {
+    login: JENSHU_APP_SLUG + '[bot]',
+    api: (method: string, path: string, body?: unknown) => api(method, path, body, JENSHU_TOKEN),
+  } : undefined;
   for (let attempt = 0; attempt < 16; attempt++) {
     const pr = await get('/pulls/' + report.number);
     if (pr.base.ref !== event.repository.default_branch) return;
-    const result = await publishReview(report, api, runUrl);
+    const result = await publishReview(report, api, runUrl, comments);
     console.log('PR #' + report.number + ' ' + report.head.slice(0, 12) + ' ' + result);
     if (result === 'blocked') { process.exitCode = 1; return; }
     if (result !== 'waiting') return;
