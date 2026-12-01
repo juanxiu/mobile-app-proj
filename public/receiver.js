@@ -16,7 +16,13 @@ function showConnection(online) {
 
 const events = new EventSource('/events');
 events.onopen = () => showConnection(true);
-events.onerror = () => showConnection(false);
+events.onerror = () => {
+  showConnection(false);
+  if (events.readyState === EventSource.CLOSED) {
+    connection.lastElementChild.textContent = '새 주소 확인';
+    detail.textContent = '맥북 터미널의 최신 수신 주소를 Safari에서 다시 열어 주세요.';
+  }
+};
 events.onmessage = ({ data }) => {
   const clip = JSON.parse(data);
   if (!clip || (clip.url === latest?.url && !player.error)) return;
