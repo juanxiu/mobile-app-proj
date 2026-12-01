@@ -150,7 +150,7 @@ test('젠슈봇 only publishes comments and only updates its own review on rerun
   const g = github({ mergeResult: false });
   await publishReview(report, g.api, run);
   const legacy = g.comments[0]!.body;
-  const login = 'jenshu-test[bot]';
+  const login = 'juanxiu[bot]';
   const publisher = {
     login,
     api: async (method: string, path: string, body?: unknown) => {
