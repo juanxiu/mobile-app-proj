@@ -51,5 +51,7 @@ export async function writeClipInputs(work: string, snapshot: string, segments: 
     await link(join(work, name), join(snapshot, name));
   }
   const manifest = segments.map(({ name }) => `file '${name}'\n`).join('');
-  await writeFile(join(snapshot, 'inputs.txt'), manifest);
+  const manifestPath = join(snapshot, 'inputs.txt');
+  await writeFile(manifestPath, manifest);
+  return manifestPath;
 }

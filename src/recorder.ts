@@ -86,10 +86,10 @@ export async function startRecorder(options: RecorderOptions) {
     throw new Error('카메라 프레임이 제시간에 도착하지 않았습니다. 영상 입력과 카메라 권한을 확인하세요.');
   }
   async function encodeClip(clip: ClipRange, snapshot: string, outputPath: string) {
-    await writeClipInputs(work, snapshot, clip.segments);
+    const manifestPath = await writeClipInputs(work, snapshot, clip.segments);
     checkCamera();
     conversion = runFfmpeg(ffmpegPath, [
-      '-f', 'concat', '-i', 'inputs.txt', '-ss', clip.offsetSeconds.toFixed(3),
+      '-f', 'concat', '-i', manifestPath, '-ss', clip.offsetSeconds.toFixed(3),
       '-t', String(clip.durationSeconds), '-an', '-c:v', 'libx264',
       '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', outputPath,
     ], snapshot);
