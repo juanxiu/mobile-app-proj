@@ -1,4 +1,5 @@
 import { trackPlaybackPosition } from './playback-position.js';
+import { createPlaybackStarter } from './playback-start.js';
 
 const player = document.querySelector('#player');
 const playButton = document.querySelector('#play');
@@ -10,6 +11,7 @@ const date = new Intl.DateTimeFormat('ko-KR', {
   month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit',
 });
 let latest = null;
+const startPlayback = createPlaybackStarter(player);
 trackPlaybackPosition(player, () => latest?.filename);
 
 function showConnection(online) {
@@ -47,10 +49,9 @@ function offerRetry() {
 
 playButton.addEventListener('click', async () => {
   const selected = latest;
+  if (!selected) return;
   try {
-    if (player.error) player.load();
-    // Keep play() inside the initiating tap; Safari uses this gesture to allow playback.
-    const playback = player.play();
+    const playback = startPlayback(selected.filename);
     player.controls = true;
     playButton.hidden = true;
     await playback;

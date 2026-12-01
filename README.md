@@ -45,6 +45,7 @@ flowchart TB
 
 | 도구 | 이 프로젝트에서 맡는 역할 |
 | --- | --- |
+| p-memoize | 같은 영상의 재생 버튼을 연달아 눌러도 진행 중인 재생 시작 요청을 공유합니다. `cache: false`로 완료된 결과를 남기지 않아 실패 직후 다시 누를 수 있습니다. 맥 서버가 시작할 때 esbuild로 묶어 핫스팟 안에서 제공합니다. [p-memoize](https://github.com/sindresorhus/p-memoize/tree/v8.0.0) |
 | Node.js 24 · TypeScript 5.9.3 | 가속도 CSV를 만들고 녹화를 제어합니다. Node.js 서버가 Safari 수신 페이지를 제공하고, 저장이 끝나면 SSE로 영상 주소를 전달합니다. Safari는 HTTP 바이트 범위 요청으로 MP4를 재생합니다. [Node.js](https://github.com/nodejs/node) · [TypeScript](https://github.com/microsoft/TypeScript) |
 | macimu | Python의 `IMU.from_recording()`으로 모의 3축 가속도 CSV를 재생합니다. 첫 정지 샘플과의 가속도 차이가 0.5g 이상인 순간을 충격으로 판정합니다. 데모에는 실물 센서 권한이 필요하지 않습니다. [기록·재생 예제](https://github.com/olvvier/apple-silicon-accelerometer#record-and-replay) · [라이선스](https://github.com/olvvier/apple-silicon-accelerometer/blob/main/LICENSE) |
 | FFmpeg | macOS의 AVFoundation으로 내장 카메라 영상을 읽어 최근 구간을 잠시 보관합니다. 충격이 발생하면 전후 장면을 H.264 MP4 파일로 저장합니다. [카메라 입력](https://ffmpeg.org/ffmpeg-devices.html#avfoundation) · [구간 저장](https://ffmpeg.org/ffmpeg-formats.html#segment) · [라이선스](https://ffmpeg.org/legal.html) |

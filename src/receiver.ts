@@ -5,6 +5,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild-wasm';
 
 type ReceiverOptions = { directory: string; host: string; port: number; token: string; tls: { cert: Buffer; key: Buffer } };
 type Clip = { filename: string; url: string; savedAt: number };
@@ -74,8 +76,7 @@ async function sendClip(req: IncomingMessage, res: ServerResponse, path: string)
   }
 }
 
-export async function startReceiver({ directory, host, port, token, tls }: ReceiverOptions) {
-  if (!token) throw new Error('수신 주소에 연결 키가 필요합니다.');
+async function loadReceiverAssets() {
   const assets = new Map<string, { data: Buffer; type: string }>();
   for (const [route, name, type] of [
     ['/', 'index.html', 'text/html; charset=utf-8'],
@@ -86,7 +87,20 @@ export async function startReceiver({ directory, host, port, token, tls }: Recei
     const data = await readFile(new URL('../public/' + name, import.meta.url));
     assets.set(route, { data, type });
   }
+  const { outputFiles } = await build({
+    entryPoints: [fileURLToPath(new URL('../public/playback-start.ts', import.meta.url))],
+    bundle: true,
+    format: 'esm',
+    target: 'safari15',
+    write: false,
+  });
+  assets.set('/playback-start.js', { data: Buffer.from(outputFiles[0].contents), type: 'text/javascript; charset=utf-8' });
+  return assets;
+}
 
+export async function startReceiver({ directory, host, port, token, tls }: ReceiverOptions) {
+  if (!token) throw new Error('수신 주소에 연결 키가 필요합니다.');
+  const assets = await loadReceiverAssets();
   let latest = await latestOnDisk(directory);
   const published = new Set(latest ? [latest.filename] : []);
   const clients = new Set<ServerResponse>();
