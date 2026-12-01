@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 type ReceiverOptions = { directory: string; host: string; port: number; token: string };
 type Clip = { filename: string; url: string; savedAt: number };
 
-const clipName = /^impact-[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.mp4$/;
+const CLIP_FILENAME_PATTERN = /^impact-[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.mp4$/;
 
 async function latestOnDisk(directory: string): Promise<Clip | null> {
   const entries = await readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
@@ -17,7 +17,7 @@ async function latestOnDisk(directory: string): Promise<Clip | null> {
   });
   let latest: Clip | null = null;
   for (const entry of entries) {
-    if (!entry.isFile() || !clipName.test(entry.name)) continue;
+    if (!entry.isFile() || !CLIP_FILENAME_PATTERN.test(entry.name)) continue;
     const file = await stat(join(directory, entry.name)).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return null;
       throw error;
@@ -165,7 +165,7 @@ export async function startReceiver({ directory, host, port, token }: ReceiverOp
     port: address.port,
     // The recorder calls this only after atomically moving the finished MP4 into place.
     publish(filename: string) {
-      if (!clipName.test(filename)) throw new Error('지원하지 않는 사건 영상 파일명입니다.');
+      if (!CLIP_FILENAME_PATTERN.test(filename)) throw new Error('지원하지 않는 사건 영상 파일명입니다.');
       if (latest?.filename === filename) return;
       latest = { filename, url: '/clips/' + filename, savedAt: Date.now() };
       published.add(filename);
