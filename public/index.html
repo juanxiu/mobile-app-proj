@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#eff1ed">
+  <title>충격 영상 · 블랙박스</title>
+  <link rel="stylesheet" href="/receiver.css">
+  <script src="/receiver.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="brand"><span class="brand-mark" aria-hidden="true"></span>블랙박스</span>
+      <span class="connection" id="connection" role="status"><i></i><span>연결 중</span></span>
+    </header>
+
+    <h1>충격 영상</h1>
+    <section aria-label="최근 충격 영상">
+      <div class="screen">
+        <div class="standby" id="standby" aria-hidden="true">
+          <div class="scope"><i></i></div>
+        </div>
+        <video id="player" playsinline preload="metadata" aria-label="맥북에서 받은 충격 전후 영상" hidden></video>
+        <button id="play" type="button" aria-controls="player" hidden>영상 재생</button>
+      </div>
+      <div class="details" aria-live="polite">
+        <h2 id="title">영상을 기다리는 중</h2>
+        <p id="detail">맥북에서 충격 영상이 저장되면 여기에 표시돼요.</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
