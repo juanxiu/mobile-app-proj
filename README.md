@@ -49,22 +49,43 @@ flowchart TB
 Node.js 24, npm, Python 3.9 이상, FFmpeg가 필요합니다. 이 프로젝트의 개발 환경은 Node.js 24.7.0과 npm 11.5.1입니다. Homebrew를 사용하는 맥에서는 다음 명령으로 준비합니다.
 
 ```sh
-brew install ffmpeg
+brew install ffmpeg mkcert
 npm ci
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
+### 아이폰용 HTTPS 인증서 준비
+
+맥북과 아이폰을 같은 Wi-Fi에 연결합니다. 맥 터미널에서 다음 명령으로 이 프로젝트 전용 인증기관(CA)과 서버 인증서를 만듭니다. `en0`은 맥의 Wi-Fi 인터페이스입니다. 기기마다 다를 수 있으니 `networksetup -listallhardwareports`에서 Wi-Fi의 `Device`를 확인하세요. [mkcert 사용법](https://github.com/FiloSottile/mkcert#mobile-devices)
+
+```sh
+tls_dir="$HOME/.config/mobile-app-proj/tls"
+ca_dir="$HOME/.config/mobile-app-proj/ca"
+install -d -m 700 "$tls_dir" "$ca_dir"
+wifi_ip=$(ipconfig getifaddr en0)
+mac_name=$(scutil --get LocalHostName)
+test -n "$wifi_ip" && CAROOT="$ca_dir" mkcert \
+  -cert-file "$tls_dir/server.pem" -key-file "$tls_dir/server-key.pem" \
+  "$wifi_ip" "$mac_name.local" localhost 127.0.0.1 ::1
+openssl x509 -in "$ca_dir/rootCA.pem" -outform DER -out "$tls_dir/mobile-app-proj-ca.cer"
+```
+
+1. Finder에서 `~/.config/mobile-app-proj/tls/mobile-app-proj-ca.cer`만 선택해 AirDrop으로 본인의 아이폰에 보냅니다. 두 개인 키(`rootCA-key.pem`, `server-key.pem`)는 맥에 보관합니다.
+2. 아이폰에서 **설정 → 프로필이 다운로드됨 → 설치**를 누릅니다. 이어서 **설정 → 일반 → 정보 → 인증서 신뢰 설정**에서 방금 설치한 루트 인증서의 전체 신뢰를 켭니다. 이 데모에서는 아이폰에만 신뢰를 설정하면 됩니다. [Apple의 프로필 설치 안내](https://support.apple.com/ko-kr/102400) · [루트 인증서 신뢰 설정](https://support.apple.com/ko-kr/102390)
+
+서버는 `~/.config/mobile-app-proj/tls`의 `server.pem`과 `server-key.pem`을 읽습니다. 다른 폴더에 준비했다면 `IMPACT_TLS_DIR`로 지정하세요. Wi-Fi IP가 바뀌면 같은 CA 폴더로 새 IP의 서버 인증서를 발급하고 앱을 재시작합니다. 데모가 끝나면 아이폰 **설정 → 일반 → VPN 및 기기 관리**에서 설치한 인증서 프로필을 제거할 수 있습니다.
+
 ## 아이폰에서 영상 한 편 재생하기
 
 1. 맥북과 아이폰을 서로 통신할 수 있는 같은 Wi-Fi에 연결하고, 맥북 터미널에서 `npm start`를 실행합니다.
-2. 터미널에 표시된 수신 주소 전체를 아이폰 Safari에서 엽니다. 주소가 여러 개라면 맥북 Wi-Fi의 IP 주소가 포함된 것을 사용합니다. 수신 화면 상단에 **맥북 연결됨**이 표시됩니다.
+2. 터미널에 표시된 `https://` 수신 주소 전체를 아이폰 Safari에서 엽니다. 주소가 여러 개라면 맥북 Wi-Fi의 IP 주소가 포함된 것을 사용합니다. 인증서 경고 없이 수신 화면 상단에 **맥북 연결됨**이 표시되는지 확인합니다.
 3. 맥북 터미널에서 **Enter**를 한 번 누릅니다. macOS에서 처음 카메라 접근을 요청하면 허용합니다. 충격 직전 영상이 확보되면 스크립트가 모의 충격을 한 번 발생시키고 직후 구간까지 저장합니다.
 4. 아이폰에 **영상 재생**이 나타나면 눌러 재생합니다. 연결이 끊겼다가 다시 열어도 가장 최근 클립을 볼 수 있습니다. 시연이 끝나면 터미널에서 `Ctrl+C`로 서버를 종료합니다. 서버를 다시 실행하면 새 수신 주소가 발급되므로 아이폰에서 새 주소를 엽니다.
 
 카메라 없이 같은 흐름을 확인하려면 첫 단계의 실행 명령을 `npm start -- --test-pattern`으로 바꿉니다. 영상 입력만 FFmpeg 테스트 패턴으로 교체됩니다. 카메라가 여러 개라면 `ffmpeg -f avfoundation -list_devices true -i ""`로 목록을 확인하고 `IMPACT_CAMERA=1 npm start`처럼 카메라 번호를 지정할 수 있습니다.
 
-타입 검사는 `npm run typecheck`, 기존 PR 자동화 검사는 `npm test`로 실행합니다.
+타입 검사는 `npm run typecheck`, HTTPS 세션과 PR 자동화 검사는 `npm test`로 실행합니다.
 
 ## 개발 참여
 

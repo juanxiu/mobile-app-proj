@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node src/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test .github/review/*.test.ts"
+    "test": "node --test .github/review/*.test.ts src/*.test.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.4",

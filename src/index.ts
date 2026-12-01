@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { homedir, networkInterfaces } from 'node:os';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { replayImpact } from './impact.ts';
 import { startReceiver } from './receiver.ts';
 import { startRecorder } from './recorder.ts';
+import { loadReceiverTls } from './receiver-tls.ts';
 
 async function main() {
   const args = process.argv.slice(2);
@@ -19,15 +20,13 @@ async function main() {
   const port = Number(process.env.IMPACT_PORT ?? 3000);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('IMPACT_PORT 값을 확인해 주세요.');
   const token = randomBytes(24).toString('hex');
-  const receiver = await startReceiver({ directory, host, port, token });
-  const addresses = host === '0.0.0.0'
-    ? Object.values(networkInterfaces()).flatMap(devices =>
-      (devices ?? []).filter(device => device.family === 'IPv4' && !device.internal).map(device => device.address))
-    : [host];
+  const tlsDirectory = process.env.IMPACT_TLS_DIR || join(homedir(), '.config', 'mobile-app-proj', 'tls');
+  const { cert, key, addresses } = await loadReceiverTls(tlsDirectory, host);
+  const receiver = await startReceiver({ directory, host, port, token, tls: { cert, key } });
   console.log('같은 Wi-Fi에 연결한 아이폰의 Safari에서 수신 주소를 여세요.');
-  for (const address of new Set(addresses.length ? addresses : ['127.0.0.1'])) {
+  for (const address of addresses) {
     const name = address.includes(':') ? `[${address}]` : address;
-    console.log(`http://${name}:${receiver.port}/?key=${token}`);
+    console.log(`https://${name}:${receiver.port}/?key=${token}`);
   }
 
   const controller = new AbortController();
