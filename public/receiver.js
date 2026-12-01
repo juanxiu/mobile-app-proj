@@ -1,3 +1,5 @@
+import { trackPlaybackPosition } from './playback-position.js';
+
 const player = document.querySelector('#player');
 const playButton = document.querySelector('#play');
 const standby = document.querySelector('#standby');
@@ -8,6 +10,7 @@ const date = new Intl.DateTimeFormat('ko-KR', {
   month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit',
 });
 let latest = null;
+trackPlaybackPosition(player, () => latest?.filename);
 
 function showConnection(online) {
   connection.classList.toggle('online', online);

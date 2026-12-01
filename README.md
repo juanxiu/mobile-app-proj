@@ -90,6 +90,8 @@ openssl x509 -in "$ca_dir/rootCA.pem" -outform DER -out "$tls_dir/mobile-app-pro
 3. 맥북 터미널에서 **Enter**를 한 번 누릅니다. macOS에서 처음 카메라 접근을 요청하면 허용합니다. 충격 직전 영상이 확보되면 스크립트가 모의 충격을 한 번 발생시키고 직후 구간까지 저장합니다.
 4. 아이폰에 **영상 재생**이 나타나면 눌러 재생합니다. 연결이 끊겼다가 다시 열어도 가장 최근 클립을 볼 수 있습니다. 시연이 끝나면 터미널에서 `Ctrl+C`로 서버를 종료합니다. 서버를 다시 실행하면 새 수신 주소가 발급되므로 아이폰에서 새 주소를 엽니다.
 
+Safari는 마지막으로 본 영상의 파일명과 재생 위치를 아이폰의 `localStorage`에 저장합니다. 같은 HTTPS 주소(IP와 포트)에서 수신 페이지를 다시 열고 **영상 재생**을 누르면 보던 지점에서 이어집니다. 새 영상과 끝까지 본 영상은 처음부터 재생합니다. MP4 원본은 맥북에 있습니다.
+
 카메라 없이 같은 흐름을 확인하려면 첫 단계의 실행 명령을 `npm start -- --test-pattern`으로 바꿉니다. 영상 입력만 FFmpeg 테스트 패턴으로 교체됩니다. 카메라가 여러 개라면 `ffmpeg -f avfoundation -list_devices true -i ""`로 목록을 확인하고 `IMPACT_CAMERA=1 npm start`처럼 카메라 번호를 지정할 수 있습니다.
 
 타입 검사는 `npm run typecheck`, HTTPS 세션과 PR 자동화 검사는 `npm test`로 실행합니다.
