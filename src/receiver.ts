@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open, readFile, readdir, stat } from 'node:fs/promises';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
-type ReceiverOptions = { directory: string; host: string; port: number; token: string };
+type ReceiverOptions = { directory: string; host: string; port: number; token: string; tls: { cert: Buffer; key: Buffer } };
 type Clip = { filename: string; url: string; savedAt: number };
 
 const CLIP_FILENAME_PATTERN = /^impact-[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.mp4$/;
@@ -73,7 +74,7 @@ async function sendClip(req: IncomingMessage, res: ServerResponse, path: string)
   }
 }
 
-export async function startReceiver({ directory, host, port, token }: ReceiverOptions) {
+export async function startReceiver({ directory, host, port, token, tls }: ReceiverOptions) {
   if (!token) throw new Error('수신 주소에 연결 키가 필요합니다.');
   const assets = new Map<string, { data: Buffer; type: string }>();
   for (const [route, name, type] of [
@@ -107,9 +108,9 @@ export async function startReceiver({ directory, host, port, token }: ReceiverOp
       res.writeHead(405, { Allow: 'GET, HEAD' }).end();
       return;
     }
-    const url = new URL(req.url ?? '/', 'http://localhost');
+    const url = new URL(req.url ?? '/', 'https://localhost');
     if (url.pathname === '/' && url.searchParams.get('key') === token) {
-      res.writeHead(303, { 'Set-Cookie': cookie + '; Path=/; HttpOnly; SameSite=Strict', Location: '/' }).end();
+      res.writeHead(303, { 'Set-Cookie': cookie + '; Path=/; Secure; HttpOnly; SameSite=Strict', Location: '/' }).end();
       return;
     }
     if (!req.headers.cookie?.split(';').some(part => part.trim() === cookie)) {
@@ -142,7 +143,7 @@ export async function startReceiver({ directory, host, port, token }: ReceiverOp
     res.writeHead(404).end();
   }
 
-  const server = createServer((req, res) => {
+  const server = createServer(tls, (req, res) => {
     void handle(req, res).catch((error: NodeJS.ErrnoException) => {
       if (res.headersSent || res.destroyed) return res.destroy();
       res.writeHead(['ENOENT', 'ELOOP'].includes(error.code ?? '') ? 404 : 500).end();
