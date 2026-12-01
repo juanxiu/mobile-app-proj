@@ -2,6 +2,7 @@ import type { Finding } from './copilot.ts';
 
 export type ReviewReport = { number: number; head: string; base: string; baseRef?: string; complete: boolean; findings: Finding[]; reason?: string };
 type Api = (method: string, path: string, body?: unknown) => Promise<any>;
+type CommentPublisher = { api: Api; login: string };
 type Outcome = 'merged' | 'blocked' | 'stale' | 'draft' | 'waiting';
 
 // Indent every untrusted line as literal Markdown code, including blank lines.
@@ -34,12 +35,13 @@ async function* pages(api: Api, path: string): AsyncGenerator<any> {
   }
 }
 
-async function publishComments(api: Api, number: number, marker: string, header: string, details: string) {
+async function publishComments({ api, login }: CommentPublisher, number: number, marker: string, header: string, details: string) {
   const path = `/issues/${number}/comments`;
+  const title = login === 'github-actions[bot]' ? 'GitHub Copilot 코드 리뷰' : '젠슈봇 코드 리뷰';
   const existing = new Map<number, { id: number; body: string }>();
   const prefix = `<!-- ${marker} part=`;
   for await (const comment of pages(api, path)) {
-    if (comment?.user?.login !== 'github-actions[bot]' || comment?.user?.type !== 'Bot' ||
+    if (comment?.user?.login !== login || comment?.user?.type !== 'Bot' ||
         !Number.isSafeInteger(comment.id) || typeof comment.body !== 'string' || !comment.body.startsWith(prefix)) continue;
     const match = /^(\d+) -->\n/.exec(comment.body.slice(prefix.length));
     if (match) existing.set(Number(match[1]), comment);
@@ -48,7 +50,7 @@ async function publishComments(api: Api, number: number, marker: string, header:
   for (let i = 0; i < parts.length; i++) {
     const part = i + 1;
     const counter = parts.length > 1 ? ` · ${part}/${parts.length}` : '';
-    const body = `${prefix}${part} -->\n## GitHub Copilot 코드 리뷰${counter}\n\n${header}\n\n${parts[i]}`;
+    const body = `${prefix}${part} -->\n## ${title}${counter}\n\n${header}\n\n${parts[i]}`;
     const previous = existing.get(part);
     if (!previous) await api('POST', path, { body });
     else if (previous.body !== body) await api('PATCH', `/issues/comments/${previous.id}`, { body });
@@ -89,7 +91,8 @@ async function publishStatus(api: Api, head: string, state: string, description:
   await api('POST', `/statuses/${head}`, { context, state, description, target_url: runUrl });
 }
 
-export async function publishReview(report: ReviewReport, api: Api, runUrl: string): Promise<Outcome> {
+export async function publishReview(report: ReviewReport, api: Api, runUrl: string,
+  comments: CommentPublisher = { api, login: 'github-actions[bot]' }): Promise<Outcome> {
   const { number, head, base } = report;
   if (!Number.isSafeInteger(number) || number < 1 || !/^[a-f\d]{40}$/.test(head) || !/^[a-f\d]{40}$/.test(base)) {
     throw new Error('리뷰 대상 PR 번호 또는 커밋 SHA가 올바르지 않습니다.');
@@ -102,7 +105,7 @@ export async function publishReview(report: ReviewReport, api: Api, runUrl: stri
     const pr = await api('GET', pull);
     if (pr?.state !== 'open') return undefined;
     if (pr.head?.sha !== head || pr.base?.sha !== base || (baseRef !== undefined && baseRef !== pr.base?.ref)) {
-      await publishComments(api, number, `${marker} stale-base=${base}`, revisions,
+      await publishComments(comments, number, `${marker} stale-base=${base}`, revisions,
         '검토 후 PR의 head 또는 base가 변경되었습니다. 최신 커밋 조합을 다시 검토해야 합니다.');
       return undefined;
     }
@@ -122,7 +125,7 @@ export async function publishReview(report: ReviewReport, api: Api, runUrl: stri
     `문제: ${f.problem}`, `영향: ${f.impact}`, `제안: ${f.suggestion}`,
   ].join('\n'));
   if (!report.complete) entries.unshift(report.reason || '전체 변경에 대한 검토를 완료하지 못했습니다.');
-  await publishComments(api, number, marker, summary, entries.join('\n\n') || '발견된 문제가 없습니다.');
+  await publishComments(comments, number, marker, summary, entries.join('\n\n') || '발견된 문제가 없습니다.');
 
   const latest = await current();
   if (!latest) return 'stale';

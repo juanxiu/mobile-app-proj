@@ -61,6 +61,7 @@ test('reports advisory findings literally and merges the exact reviewed head by 
   assert.deepEqual(g.merges, [{ sha: head, merge_method: 'squash' }]);
   assert.equal(g.statuses[0]?.state, 'success');
   const body = g.comments[0]!.body;
+  assert.match(body, /## GitHub Copilot 코드 리뷰/);
   assert.ok(body.includes('    [HIGH] src/app.ts:5'));
   assert.ok(body.includes('\n    ## heading'));
   assert.ok(!body.includes('@reviewer'));
@@ -143,4 +144,35 @@ test('splits oversized findings into GitHub-sized comments', async () => {
   await publishReview({ ...report, findings: [{ ...finding, suggestion: '가'.repeat(150000) }] }, g.api, run);
   assert.ok(g.comments.length > 1);
   assert.ok(g.comments.every(c => c.body.length < 65536));
+});
+
+test('젠슈봇 only publishes comments and only updates its own review on reruns', async () => {
+  const g = github({ mergeResult: false });
+  await publishReview(report, g.api, run);
+  const legacy = g.comments[0]!.body;
+  const login = 'jenshu-test[bot]';
+  const publisher = {
+    login,
+    api: async (method: string, path: string, body?: unknown) => {
+      assert.match(path, /^\/issues\/(7\/comments|comments\/\d+)/);
+      const result = await g.api(method, path, body);
+      if (method === 'POST') g.comments.at(-1)!.user = { login, type: 'Bot' };
+      return result;
+    },
+  };
+  const actions = (method: string, path: string, body?: unknown) => {
+    assert.ok(!path.startsWith('/issues/'));
+    return g.api(method, path, body);
+  };
+  assert.equal(await publishReview(report, actions, run, publisher), 'waiting');
+  const critical: ReviewReport = { ...report, findings: [{ ...finding, severity: 'critical' }] };
+  assert.equal(await publishReview(critical, actions, run, publisher), 'blocked');
+  assert.equal(g.comments.length, 2);
+  assert.equal(g.comments[0]!.body, legacy);
+  assert.equal(g.comments[1]!.user.login, login);
+  assert.match(g.comments[1]!.body, /## 젠슈봇 코드 리뷰/);
+  assert.match(g.comments[1]!.body, /\[CRITICAL\]/);
+  assert.deepEqual(g.statuses.map(s => [s.state, s.creator.login]), [
+    ['failure', bot.login], ['success', bot.login],
+  ]);
 });
