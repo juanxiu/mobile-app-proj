@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 const execute = promisify(execFile);
-const replayScript = fileURLToPath(new URL('../scripts/replay-impact.py', import.meta.url));
+const REPLAY_SCRIPT_PATH = fileURLToPath(new URL('../scripts/replay-impact.py', import.meta.url));
+const REPLAY_TIMEOUT_MS = 10_000;
+const MAX_DATE_TIMESTAMP_MS = 8.64e15;
 
 /** Return the detected impulse time in Unix milliseconds. */
 export async function replayImpact(python: string, signal?: AbortSignal): Promise<number> {
@@ -23,12 +25,12 @@ export async function replayImpact(python: string, signal?: AbortSignal): Promis
       '2.02,accel,0.00,0.00,-1.00',
     ];
     await writeFile(recording, samples.join('\n') + '\n');
-    const { stdout } = await execute(python, [replayScript, recording], { signal, timeout: 10_000 });
-    const detectedAt = Number(stdout.trim());
-    if (!Number.isSafeInteger(detectedAt) || detectedAt <= 0 || detectedAt > 8.64e15) {
+    const { stdout } = await execute(python, [REPLAY_SCRIPT_PATH, recording], { signal, timeout: REPLAY_TIMEOUT_MS });
+    const detectedAtMs = Number(stdout.trim());
+    if (!Number.isSafeInteger(detectedAtMs) || detectedAtMs <= 0 || detectedAtMs > MAX_DATE_TIMESTAMP_MS) {
       throw new Error('충격 재생 프로그램이 유효한 감지 시각을 반환하지 않았습니다.');
     }
-    return detectedAt;
+    return detectedAtMs;
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT' &&
         'path' in error && error.path === python) {

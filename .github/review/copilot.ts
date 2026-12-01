@@ -92,10 +92,44 @@ function containsHeadLine(patch: string, line: number): boolean {
   return false;
 }
 
-function findingsFrom(stdout: string, changes: Change[]): Finding[] {
+function finalReplyFrom(stdout: string): string {
+  let lastMessage: unknown;
+  let result: Record<string, unknown> | undefined;
+  for (const line of stdout.trim().split(/\r?\n/)) {
+    let event: unknown;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      throw new Error('Copilot CLI의 이벤트 출력을 읽을 수 없습니다.');
+    }
+    if (!object(event) || typeof event.type !== 'string' || result) {
+      throw new Error('Copilot CLI의 이벤트 순서나 형식이 올바르지 않습니다.');
+    }
+    if (event.type === 'assistant.message' && event.agentId === undefined) lastMessage = event.data;
+    if (event.type === 'result') result = event;
+  }
+  if (result?.exitCode !== 0 || result.outcome !== undefined) {
+    throw new Error('Copilot CLI의 정상 종료를 확인할 수 없습니다.');
+  }
+  if (!object(lastMessage)) throw new Error('Copilot이 리뷰 메시지를 반환하지 않았습니다.');
+  const { content, phase, chunkIndex, chunkCount, toolRequests } = lastMessage;
+  if (typeof content !== 'string' || !content.trim() || (phase !== undefined && phase !== 'final_answer') ||
+      (toolRequests !== undefined && (!Array.isArray(toolRequests) || toolRequests.length !== 0))) {
+    throw new Error('Copilot이 최종 리뷰 메시지를 반환하지 않았습니다.');
+  }
+  if ((chunkIndex !== undefined || chunkCount !== undefined) &&
+      !(typeof chunkCount === 'number' && Number.isSafeInteger(chunkCount) && chunkCount > 0 && chunkIndex === chunkCount - 1)) {
+    throw new Error('Copilot의 마지막 리뷰 조각이 누락되었습니다.');
+  }
+  return content.trim();
+}
+
+export function findingsFrom(stdout: string, changes: Change[]): Finding[] {
+  const reply = finalReplyFrom(stdout);
+  const fenced = /^`{3}(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n`{3}$/i.exec(reply);
   let result: unknown;
   try {
-    result = JSON.parse(stdout);
+    result = JSON.parse(fenced ? fenced[1] : reply);
   } catch {
     throw new Error('Copilot이 완전한 JSON 리뷰 결과를 반환하지 않았습니다.');
   }
@@ -127,7 +161,7 @@ function runCopilot(prompt: string, cwd: string, env: NodeJS.ProcessEnv): Promis
     // v1.0.117 adds skill and sql to a custom agent even when its tools list is empty.
     '--available-tools=ask_user', '--excluded-tools=skill,sql', '--no-ask-user',
     '--secret-env-vars=GITHUB_TOKEN', '--disable-client-telemetry', '--no-color',
-    '--sync-session=off', '--silent', '--prompt', prompt,
+    '--sync-session=off', '--silent', '--output-format=json', '--prompt', prompt,
   ];
   return new Promise((resolve, reject) => {
     const child = execFile('copilot', args, {
