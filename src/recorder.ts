@@ -1,20 +1,17 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { link, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { readSegments, selectClipRange, writeClipInputs, type ClipRange, type Segment } from './recording-buffer.ts';
 
 const PRE_ROLL_MS = 3_000;
 const POST_ROLL_MS = 3_000;
 const CAMERA_START_TIMEOUT_MS = 30_000;
 const POST_ROLL_GRACE_MS = 12_000;
 const PLAYLIST_POLL_INTERVAL_MS = 100;
-const MS_PER_SECOND = 1_000;
-const HLS_DURATION_TAG = '#EXTINF:';
-const HLS_PROGRAM_DATE_TIME_TAG = '#EXT-X-PROGRAM-DATE-TIME:';
 
-type Segment = { name: string; startMs: number; endMs: number };
 export type RecordedClip = { filename: string; occurredAt: string };
 type RecorderOptions = {
   outputDir: string;
@@ -23,29 +20,6 @@ type RecorderOptions = {
   ffmpegPath?: string;
   signal?: AbortSignal;
 };
-
-// FFmpeg atomically replaces the playlist after closing each one-second segment.
-async function readSegments(playlist: string): Promise<Segment[]> {
-  const contents = await readFile(playlist, 'utf8').catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return '';
-    throw error;
-  });
-  const segments: Segment[] = [];
-  let startMs = NaN;
-  let durationMs = NaN;
-  for (const line of contents.split(/\r?\n/)) {
-    if (line.startsWith(HLS_DURATION_TAG)) {
-      durationMs = parseFloat(line.slice(HLS_DURATION_TAG.length)) * MS_PER_SECOND;
-    } else if (line.startsWith(HLS_PROGRAM_DATE_TIME_TAG)) {
-      startMs = Date.parse(line.slice(HLS_PROGRAM_DATE_TIME_TAG.length));
-    } else if (/^frame-\d+\.ts$/.test(line) && Number.isFinite(startMs) && durationMs > 0) {
-      segments.push({ name: line, startMs, endMs: startMs + durationMs });
-      startMs = NaN;
-      durationMs = NaN;
-    }
-  }
-  return segments;
-}
 
 function runFfmpeg(command: string, args: string[], cwd: string) {
   const child = spawn(command, ['-nostdin', '-hide_banner', '-loglevel', 'error', ...args], {
@@ -111,36 +85,37 @@ export async function startRecorder(options: RecorderOptions) {
     }
     throw new Error('카메라 프레임이 제시간에 도착하지 않았습니다. 영상 입력과 카메라 권한을 확인하세요.');
   }
+  async function encodeClip(clip: ClipRange, snapshot: string, outputPath: string) {
+    await writeClipInputs(work, snapshot, clip.segments);
+    checkCamera();
+    conversion = runFfmpeg(ffmpegPath, [
+      '-f', 'concat', '-i', 'inputs.txt', '-ss', clip.offsetSeconds.toFixed(3),
+      '-t', String(clip.durationSeconds), '-an', '-c:v', 'libx264',
+      '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', outputPath,
+    ], snapshot);
+    try {
+      await conversion.done;
+    } finally {
+      conversion = undefined;
+    }
+  }
   async function save(occurredAtMs: number): Promise<RecordedClip> {
     const clipStartMs = occurredAtMs - PRE_ROLL_MS;
     const clipEndMs = occurredAtMs + POST_ROLL_MS;
-    const segments = await waitForSegments((list) => list.at(-1)!.endMs >= clipEndMs, POST_ROLL_MS + POST_ROLL_GRACE_MS);
-    if (segments[0].startMs > clipStartMs) throw new Error('충격 직전 영상이 임시 보관 구간을 벗어났습니다.');
-    const selected = segments.filter(segment => segment.endMs > clipStartMs && segment.startMs < clipEndMs);
-    if (!selected.length) throw new Error('충격 시각에 해당하는 영상이 없습니다.');
+    const segments = await waitForSegments(
+      list => list.at(-1)!.endMs >= clipEndMs, POST_ROLL_MS + POST_ROLL_GRACE_MS,
+    );
+    const clip = selectClipRange(segments, clipStartMs, clipEndMs);
     const occurredAt = new Date(occurredAtMs).toISOString();
     const filename = `impact-${occurredAt.replace(/[:.]/g, '-')}-${randomUUID()}.mp4`;
     const partial = join(outputDir, `.${filename}.partial.mp4`);
     const snapshot = await mkdtemp(join(work, 'clip-'));
     try {
-      // Pin the selected files while the camera rotates its rolling buffer.
-      await Promise.all(selected.map(({ name }) => link(join(work, name), join(snapshot, name))));
-      const manifest = selected.map(({ name }) => `file '${name}'\n`).join('');
-      await writeFile(join(snapshot, 'inputs.txt'), manifest);
-      checkCamera();
-      const offsetSeconds = (clipStartMs - selected[0].startMs) / MS_PER_SECOND;
-      const durationSeconds = (PRE_ROLL_MS + POST_ROLL_MS) / MS_PER_SECOND;
-      conversion = runFfmpeg(ffmpegPath, [
-        '-f', 'concat', '-i', 'inputs.txt', '-ss', offsetSeconds.toFixed(3),
-        '-t', String(durationSeconds), '-an', '-c:v', 'libx264',
-        '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', partial,
-      ], snapshot);
-      await conversion.done;
+      await encodeClip(clip, snapshot, partial);
       checkCamera();
       await rename(partial, join(outputDir, filename));
       return { filename, occurredAt };
     } finally {
-      conversion = undefined;
       await Promise.all([rm(snapshot, { recursive: true, force: true }), rm(partial, { force: true })]);
     }
   }
