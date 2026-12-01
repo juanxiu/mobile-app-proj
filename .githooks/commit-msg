@@ -1,0 +1,30 @@
+#!/bin/sh
+set -eu
+
+message_file=$1
+subject=$(git stripspace --strip-comments < "$message_file" | sed -n '1p')
+
+# Git uses these subjects for merges, reverts and interactive rebase.
+case "$subject" in
+    squash!\ *)
+        # With --squash --no-edit Git can leave the untouched template as the body.
+        if [ -f .gitmessage ] && [ "$(sed '1d' "$message_file" | git stripspace)" = "$(git stripspace < .gitmessage)" ]; then
+            printf '%s\n' "$subject" > "$message_file"
+        fi
+        exit 0 ;;
+    Merge\ *|Revert\ \"*\"|fixup!\ *|amend!\ *) exit 0 ;;
+esac
+
+types='feat|fix|docs|style|refactor|test|chore|build|ci|perf|revert'
+if ! printf '%s\n' "$subject" | grep -Eq "^($types)(\([^()[:space:]]+\))?!?: [^[:space:]]"; then
+    printf '%s\n' '커밋 제목을 "타입: 요약" 또는 "타입(범위): 요약"으로 작성하세요.' \
+        '예: fix(camera): 회전한 사진의 인식 영역 수정' >&2
+    exit 1
+fi
+
+branch=$(git symbolic-ref --quiet --short HEAD) || exit 0
+issue=$(printf '%s\n' "${branch##*/}" | sed -nE 's/^([1-9][0-9]*)(-.*)?$/\1/p')
+if [ -n "$issue" ]; then
+    git interpret-trailers --in-place --no-divider --if-exists doNothing \
+        --trailer "Refs: #$issue" "$message_file"
+fi

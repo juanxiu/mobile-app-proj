@@ -1,0 +1,9 @@
+
+# 제목 예시: fix(camera): 회전한 사진의 인식 영역 수정
+# 형식: 타입(선택 범위): 변경 요약
+# 타입: feat, fix, docs, style, refactor, test, chore, build, ci, perf, revert
+# 제목은 50자 안팎으로 쓰고 끝의 마침표는 생략합니다.
+#
+# 본문이 필요하면 제목 아래 한 줄을 비우고 무엇을 왜 바꿨는지 설명합니다.
+# 관련 이슈는 별도 단락에 Refs: #42, 완료한 이슈는 Closes #42로 적습니다.
+# 브랜치명 예: codex/42-camera → 직접 작성한 Refs가 없으면 Refs: #42 자동 추가
