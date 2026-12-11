@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node src/index.ts",
+    "iphone": "node scripts/start-iphone.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test .github/review/*.test.ts src/*.test.ts"
   },

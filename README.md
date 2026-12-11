@@ -1,6 +1,18 @@
 # mobile-app-proj
 
-맥북을 블랙박스처럼 사용해 충격 전후 영상을 아이폰 Safari에서 확인하는 데모입니다. 스크립트가 충격 한 번을 재현하면 맥북은 내장 카메라로 찍은 직전 3초와 직후 3초를 MP4 한 편으로 저장합니다. 아이폰에 영상이 준비되면 **영상 재생**을 눌러 확인합니다.
+맥북 카메라가 촬영한 충격 전후 장면을 아이폰에서 확인하는 프로젝트입니다. 맥북이 모의 충격 전후 3초씩을 MP4로 저장하면 **React Native 앱**이 새 영상을 알려 주고 앱 안에서 재생합니다. 1차 발표에서는 Safari 수신 페이지로 시연했습니다.
+
+## React Native 앱 실행
+
+아이폰에 App Store의 **Expo Go**를 설치하거나 SDK 58을 지원하는 버전으로 업데이트합니다. 맥과 아이폰을 같은 Wi-Fi 또는 아이폰 개인용 핫스팟에 연결합니다. 처음 사용하는 맥은 아래 **맥북에서 준비하기**와 **아이폰용 HTTPS 인증서 준비**를 먼저 진행합니다. 로컬 네트워크 접근 권한은 Expo Go에서 허용합니다.
+
+1. 저장소 루트에서 `npm --prefix mobile ci`로 앱 패키지를 한 번 설치합니다.
+2. 맥 터미널 한 곳에서 `npm start`로 영상 서버를 실행합니다. 카메라 없이 시연할 때는 `npm start -- --test-pattern`을 실행합니다.
+3. 같은 폴더에서 터미널을 하나 더 열어 `npm run iphone`을 실행하고 Expo Go로 프로젝트를 엽니다. 처음 실행할 때는 Expo 터미널의 QR을 이용할 수 있고, 다시 실행할 때는 같은 주소의 최근 프로젝트를 선택할 수 있습니다. 이 명령은 서버 인증서에 등록된 맥의 호스트와 포트를 앱에 전달합니다.
+4. 아이폰에서 **맥북 연결**을 누릅니다. 첫 번째 터미널과 앱에 뜬 여섯 자리가 같으면 터미널에 `y`를 입력하고 Enter를 누릅니다. 확인 번호는 입력할 필요가 없습니다.
+5. 앱에 **맥북 연결됨**이 보이면 첫 번째 터미널에서 Enter를 한 번 더 누릅니다. 앱의 **최근 영상**에서 재생을 누르면 iOS 기본 플레이어로 충격 전후 장면을 볼 수 있습니다. 앱을 완전히 종료하거나 서버를 재시작하면 다시 연결합니다.
+
+모바일 소스는 [mobile/App.tsx](mobile/App.tsx)에서 시작합니다. 앱은 전경에서 SSE로 최신 영상 정보를 받고, 네이티브 플레이어가 승인된 읽기 토큰으로 MP4를 요청합니다. Expo Go에서 이 프로젝트를 실행할 때 앱스토어 배포나 Xcode 빌드는 필요하지 않습니다. 앱 검증 명령은 `npm --prefix mobile run typecheck`, `npm --prefix mobile test`, `npm --prefix mobile run export:ios`입니다.
 
 ## 시스템 아키텍처
 
@@ -19,7 +31,7 @@ flowchart TB
         clip --> server["Node.js HTTPS 서버"]
     end
 
-    subgraph phone["아이폰 · Safari"]
+    subgraph phone["아이폰 · React Native / Safari"]
         inbox["새 영상 표시"] -->|재생 버튼| player["영상 재생"]
     end
 
@@ -86,7 +98,7 @@ openssl x509 -in "$ca_dir/rootCA.pem" -outform DER -out "$tls_dir/mobile-app-pro
 
 서버는 `~/.config/mobile-app-proj/tls`의 `server.pem`과 `server-key.pem`을 읽습니다. 다른 폴더에 준비했다면 `IMPACT_TLS_DIR`로 지정하세요. Wi-Fi IP가 바뀌면 같은 CA 폴더로 새 IP의 서버 인증서를 발급하고 앱을 재시작합니다. 데모가 끝나면 아이폰 **설정 → 일반 → VPN 및 기기 관리**에서 설치한 인증서 프로필을 제거할 수 있습니다.
 
-## 아이폰에서 영상 한 편 재생하기
+## Safari에서 영상 한 편 재생하기
 
 1. 맥북이 인증서를 준비할 때 사용한 핫스팟 또는 Wi-Fi에 연결돼 있는지 확인하고, 터미널에서 `npm start`를 실행합니다.
 2. 터미널에 표시된 `https://` 수신 주소 전체를 아이폰 Safari에서 엽니다. 주소가 여러 개라면 맥북 Wi-Fi의 IP 주소가 포함된 것을 사용합니다. 인증서 경고 없이 수신 화면 상단에 **맥북 연결됨**이 표시되는지 확인합니다.
