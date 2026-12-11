@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findingsFrom } from './copilot.ts';
+import { findingsFrom, reviewBatches } from './copilot.ts';
 
 const CHANGES = [{ filename: 'src/clip.ts', status: 'modified', patch: '@@ -1 +1 @@\n-old\n+new' }];
 const CRITICAL_FINDING = {
@@ -49,4 +49,48 @@ test('필수 파일이 빠진 보고서와 설명 속에 인용된 JSON은 리�
     JSON.stringify({ complete: true, reviewedFiles: [], findings: [] }),
     '예시 ' + REPORT, REPORT + '\n' + REPORT,
   ]) assert.throws(() => findingsFrom(stream(message(content), SUCCESS), CHANGES));
+});
+
+test('retries only the incomplete batch and retains each complete finding once', async () => {
+  const changes = ['src/@first.ts', 'src/second.ts'].map(filename => ({
+    ...CHANGES[0]!, filename, patch: '@@ -0,0 +1 @@\n+' + 'a'.repeat(28000),
+  }));
+  const requests: string[] = [];
+  const findings = await reviewBatches(changes, async prompt => {
+    assert.ok(!prompt.includes('@first'));
+    const manifest = JSON.parse(prompt.slice(prompt.indexOf('{')));
+    const [path] = manifest.expectedFiles.map((file: { filename: string }) => file.filename);
+    requests.push(path);
+    const result = { complete: true, reviewedFiles: requests.length === 2 ? [] : [path],
+      findings: [{ ...CRITICAL_FINDING, path }] };
+    return stream(message(JSON.stringify(result)), SUCCESS);
+  });
+  assert.deepEqual(requests, ['src/@first.ts', 'src/second.ts', 'src/second.ts']);
+  assert.deepEqual(findings, changes.map(({ filename }) => ({ ...CRITICAL_FINDING, path: filename })));
+});
+
+test('a second coverage mismatch fails with the batch number and safe diagnostics', async () => {
+  let calls = 0;
+  const incomplete = JSON.stringify({ complete: true, reviewedFiles: ['private-output-sentinel'], findings: [] });
+  await assert.rejects(reviewBatches(CHANGES, async () => {
+    calls++;
+    return stream(message(incomplete), SUCCESS);
+  }), (error: Error) => {
+    assert.match(error.message, /1\/1/);
+    assert.doesNotMatch(error.message, /private-output-sentinel/);
+    return true;
+  });
+  assert.equal(calls, 2);
+});
+
+test('malformed replies and invalid finding locations fail immediately', async () => {
+  const badFinding = JSON.stringify({ ...JSON.parse(REPORT), findings: [{ ...CRITICAL_FINDING, line: 99 }] });
+  for (const reply of ['invalid JSON', badFinding]) {
+    let calls = 0;
+    await assert.rejects(reviewBatches(CHANGES, async () => {
+      calls++;
+      return stream(message(reply), SUCCESS);
+    }));
+    assert.equal(calls, 1);
+  }
 });
