@@ -45,11 +45,11 @@ test('HTTPS 수신 서버가 Safari 세션과 앱의 영상 접근을 인증한�
   await writeFile(join(directory, filename), Buffer.from([1, 2, 3]));
   receiver.publish(filename);
   const videoPath = '/clips/' + filename;
-  const native = { Authorization: 'Bearer test' };
+  const safariKeyAsBearer = { Authorization: 'Bearer test' };
   const safari = { Cookie: cookie.split(';')[0] };
   const pairedToken = await checkMacApproval();
   const pairedApp = { Authorization: 'Bearer ' + pairedToken };
-  for (const headers of [native, safari, pairedApp]) {
+  for (const headers of [safari, pairedApp]) {
     const event = await request('/events', headers);
     try {
       assert.equal(event.statusCode, 200);
@@ -68,8 +68,9 @@ test('HTTPS 수신 서버가 Safari 세션과 앱의 영상 접근을 인증한�
     assert.deepEqual(Buffer.concat(chunks), Buffer.from([2, 3]));
   }
   for (const [path, headers] of [
-    ['/events', {}], [videoPath, { Authorization: 'Bearer incorrect' }], ['/', native], ['/receiver.js', native],
-    ['/', pairedApp], ['/?key=' + pairedToken, {}],
+    ['/events', {}], [videoPath, { Authorization: 'Bearer incorrect' }],
+    ['/events', safariKeyAsBearer], [videoPath, safariKeyAsBearer],
+    ['/', pairedApp], ['/receiver.js', pairedApp], ['/?key=' + pairedToken, {}],
   ] as const) {
     const denied = await request(path, headers, 'HEAD');
     denied.resume();

@@ -141,8 +141,7 @@ export async function startReceiver({ directory, host, port, token, tls, onPairR
     const isPublishedClip = url.pathname.startsWith('/clips/') && published.has(filename);
     const hasSession = req.headers.cookie?.split(';').some(part => part.trim() === cookie);
     const appToken = req.headers.authorization?.match(/^Bearer +([^ ]+)$/i)?.[1];
-    const hasAppAccess = (url.pathname === '/events' || isPublishedClip) &&
-      (appToken === token || pairing.authorize(appToken));
+    const hasAppAccess = (url.pathname === '/events' || isPublishedClip) && pairing.authorize(appToken);
     if (!hasSession && !hasAppAccess) {
       res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
         .end('맥북 터미널에 표시된 수신 주소를 열어 주세요.');
