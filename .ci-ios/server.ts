@@ -8,11 +8,11 @@ const receiver = await startReceiver({
   directory, port: 3030, host:'127.0.0.1',
   token: randomBytes(24).toString('hex'),
   tls: {cert: await readFile('/tmp/ios-impact-ca/server.pem'), key: await readFile('/tmp/ios-impact-ca/server-key.pem')},
-  onPairRequest() { setTimeout(() => receiver.confirmPairing(true), 400); },
+  onPairRequest() { console.log('APP_PAIR_REQUEST'); setTimeout(() => { receiver.confirmPairing(true); console.log('APP_PAIR_APPROVED'); }, 400); },
 });
 for (;;) {
   try { await access('/tmp/ios-impact-publish'); break; } catch { await new Promise(res => setTimeout(res, 300)); }
 }
 const filename = 'impact-test-colors.mp4';
 await copyFile('/tmp/ios-impact-colors.mp4', directory+'/'+filename);
-receiver.publish(filename);
+receiver.publish(filename); console.log('TEST_CLIP_PUBLISHED');

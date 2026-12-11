@@ -2,7 +2,7 @@ set -euo pipefail
 ffmpeg -loglevel error -f lavfi -i 'color=c=red:s=320x180:d=2:r=30' -f lavfi -i 'color=c=lime:s=320x180:d=2:r=30' -f lavfi -i 'color=c=blue:s=320x180:d=2:r=30' -filter_complex '[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]' -map '[v]' -c:v libx264 -pix_fmt yuv420p -movflags +faststart /tmp/ios-impact-colors.mp4
 node .ci-ios/server.ts > /tmp/ios-impact-server.log 2>&1 &
 server_pid=$!
-(cd mobile && EXPO_OFFLINE=1 exec npx --no-install expo start --localhost --go --port 8081) > /tmp/ios-impact-metro.log 2>&1 &
+(cd mobile && EXPO_OFFLINE=1 exec npx --no-install expo start --localhost --go --no-dev --minify --port 8081) > /tmp/ios-impact-metro.log 2>&1 &
 metro_pid=$!
 trap 'kill "$metro_pid" "$server_pid" 2>/dev/null || true' EXIT
 for attempt in $(seq 1 60); do

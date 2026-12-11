@@ -20,10 +20,11 @@ PY
 )
 echo "SIM_ID=$sim_id" >> "$GITHUB_ENV"
 open -a "$xcode_path/Contents/Developer/Applications/Simulator.app" --args -CurrentDeviceUDID "$sim_id"
-xcrun simctl boot "$sim_id" || true
-xcrun simctl bootstatus "$sim_id" -b &
+(xcrun simctl boot "$sim_id" || true; xcrun simctl bootstatus "$sim_id" -b) &
 boot_pid=$!
-brew install cameroncooke/axe/axe mkcert ffmpeg > /tmp/ios-impact-brew.log 2>&1 &
+(command -v axe || brew install cameroncooke/axe/axe
+ command -v ffmpeg || brew install ffmpeg
+ command -v mkcert || brew install mkcert) > /tmp/ios-impact-brew.log 2>&1 &
 brew_pid=$!
 npm ci --no-audit --no-fund > /tmp/ios-impact-root.log 2>&1 &
 root_pid=$!
