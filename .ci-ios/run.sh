@@ -6,7 +6,7 @@ server_pid=$!
 metro_pid=$!
 trap 'kill "$metro_pid" "$server_pid" 2>/dev/null || true' EXIT
 for attempt in $(seq 1 60); do
-  if curl -fsS http://127.0.0.1:8081/status >/dev/null 2>&1 && curl --cacert /tmp/ios-impact-ca/rootCA.pem -fsS httpS://127.0.0.1:3030/ -o /dev/null -w '%{http_code}' 2>/dev/null | grep -qE '200|403'; then break; fi
+  if curl -fsS http://127.0.0.1:8081/status >/dev/null 2>&1 && curl --cacert /tmp/ios-impact-ca/rootCA.pem -sS https://127.0.0.1:3030/ -o /dev/null -w '%{http_code}' 2>/dev/null | grep -qE '200|403'; then break; fi
   sleep 1
 done
 xcrun simctl openurl "$SIM_ID" exp://127.0.0.1:8081

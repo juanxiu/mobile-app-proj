@@ -1,5 +1,5 @@
 set -euo pipefail
-mkdir -p /tmp/ios-impact-evidence /tmp/ios-impact-ca /tmp/ios-impact-go
+mkdir -p /tmp/ios-impact-evidence /tmp/ios-impact-ca /tmp/ios-impact-go/ExpoGo.app
 # Use Xcode 26 and its matching installed iOS simulator.
 xcode_path=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
 sudo xcode-select -s "$xcode_path/Contents/Developer"
@@ -29,14 +29,22 @@ npm ci --no-audit --no-fund > /tmp/ios-impact-root.log 2>&1 &
 root_pid=$!
 npm --prefix mobile ci --no-audit --no-fund > /tmp/ios-impact-deps.log 2>&1 &
 deps_pid=$!
-curl --fail --location --retry 3 'https://github.com/expo/expo-go-releases/releases/download/Expo-Go-58.0.7/Expo-Go-58.0.7.tar.gz' -o /tmp/ios-impact-go.tgz
-tar xzf /tmp/ios-impact-go.tgz -C /tmp/ios-impact-go
+if ! test -s /tmp/ios-impact-go.tgz; then curl --silent --show-error --fail --location --retry 3 'https://github.com/expo/expo-go-releases/releases/download/Expo-Go-58.0.7/Expo-Go-58.0.7.tar.gz' -o /tmp/ios-impact-go.tgz; fi
+tar xzf /tmp/ios-impact-go.tgz -C /tmp/ios-impact-go/ExpoGo.app
 wait "$boot_pid"
 wait "$brew_pid" || { tail -15 /tmp/ios-impact-brew.log; exit 1; }
 wait "$root_pid" || { tail -15 /tmp/ios-impact-root.log; exit 1; }
 wait "$deps_pid" || { tail -15 /tmp/ios-impact-deps.log; exit 1; }
 which axe mkcert ffmpeg
-app=$(find /tmp/ios-impact-go -name '*.app' -prune | head -1)
+app=/tmp/ios-impact-go/ExpoGo.app
+if ! test -f "$app/Info.plist"; then
+  app=$(find /tmp/ios-impact-go/ExpoGo.app -mindepth 1 -name '*.app' -type d | head -1)
+fi
+if [[ -z "$app" || ! -f "$app/Info.plist" ]]; then
+  tar tzf /tmp/ios-impact-go.tgz | sed -n '1,12p'
+  exit 1
+fi
+/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist"
 xcrun simctl install "$sim_id" "$app"
 env CAROOT=/tmp/ios-impact-ca mkcert -cert-file /tmp/ios-impact-ca/server.pem -key-file /tmp/ios-impact-ca/server-key.pem 127.0.0.1 localhost
 xcrun simctl keychain "$sim_id" add-root-cert /tmp/ios-impact-ca/rootCA.pem
