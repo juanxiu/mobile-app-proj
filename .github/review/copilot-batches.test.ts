@@ -17,12 +17,15 @@ test('preserves every lockfile line and its absolute position within the UTF-8 p
   for (const [index, { changes, prompt }] of batches.entries()) {
     assert.ok(Buffer.byteLength(prompt) <= 48 * 1024);
     assert.ok(!prompt.includes('@'));
-    assert.deepEqual(JSON.parse(prompt.slice(prompt.indexOf('['))), changes);
+    const manifest = JSON.parse(prompt.slice(prompt.indexOf('{')));
+    assert.deepEqual(manifest.changes, changes);
     assert.equal(changes.length, 1);
     assert.equal(changes[0]!.filename, filename);
     const [header, ...payload] = changes[0]!.patch.split('\n');
     if (index === batches.length - 1) assert.equal(payload.pop(), marker);
-    assert.equal(header, `@@ -0,0 +${reconstructed.length + 1},${payload.length} @@`);
+    const first = reconstructed.length + 1;
+    assert.equal(header, `@@ -0,0 +${first},${payload.length} @@`);
+    assert.deepEqual(manifest.expectedFiles, [{ filename, headRange: [first, first + payload.length - 1] }]);
     reconstructed.push(...payload);
   }
   assert.deepEqual(reconstructed, lines);
