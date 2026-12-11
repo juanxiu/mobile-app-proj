@@ -1,6 +1,32 @@
+import { createHash } from 'node:crypto';
+
 export type Change = { filename: string; previous?: string; status: string; patch: string };
 type Get = (suffix: string) => Promise<unknown>;
-type TreeEntry = { sha: string; mode: string };
+type TreeEntry = { sha: string; mode: string; size?: number };
+
+export function isAddedLockfile(filename: string, status: string) {
+  return status === 'added' && filename.split('/').at(-1) === 'package-lock.json';
+}
+
+// Even before JSON escaping, anything larger cannot fit in 16 prompts of 48 KiB.
+const maxLockBytes = 16 * 48 * 1024;
+
+async function addedLockPatch(get: Get, entry: TreeEntry, fileSha: string, additions: number, filename: string) {
+  const invalid = () => new Error(`추가된 npm 잠금 파일의 전체 내용을 확인할 수 없습니다. 파일 ${filename}`);
+  if (entry.mode !== '100644' || entry.sha !== fileSha || !count(entry.size) || entry.size > maxLockBytes) throw invalid();
+  const blob = record(await get('/git/blobs/' + entry.sha));
+  if (blob.sha !== entry.sha || blob.size !== entry.size || blob.encoding !== 'base64' || typeof blob.content !== 'string') throw invalid();
+  const bytes = Buffer.from(blob.content, 'base64');
+  const objectSha = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+  if (objectSha !== entry.sha || bytes.length !== entry.size || bytes.includes(0)) throw invalid();
+  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  const lines = text.split('\n');
+  if (text.endsWith('\n')) lines.pop();
+  if (lines.length !== additions || !text.length) throw invalid();
+  const patch = [`@@ -0,0 +1,${additions} @@`, ...lines.map(line => '+' + line)];
+  if (!text.endsWith('\n')) patch.push('\\ No newline at end of file');
+  return patch.join('\n');
+}
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -63,9 +89,15 @@ async function treeLookup(get: Get, base: string, head: string) {
   const newRoot = sha(record(record(headCommit).tree).sha);
   const cache = new Map<string, Map<string, TreeEntry>>();
 
-  return async (path: string, side: 'old' | 'new'): Promise<TreeEntry> => {
-    let entry = { sha: side === 'old' ? oldRoot : newRoot, mode: '040000' };
+  async function lookup(path: string, side: 'old' | 'new'): Promise<TreeEntry>;
+  async function lookup(path: string, side: 'old' | 'new', allowMissing: true): Promise<TreeEntry | undefined>;
+  async function lookup(path: string, side: 'old' | 'new', allowMissing = false): Promise<TreeEntry | undefined> {
+    let entry: TreeEntry = { sha: side === 'old' ? oldRoot : newRoot, mode: '040000' };
     for (const part of path.split('/')) {
+      if (entry.mode !== '040000') {
+        if (allowMissing) return undefined;
+        throw new Error(`파일의 Git 경로를 확인할 수 없습니다. 파일 ${path}`);
+      }
       let entries = cache.get(entry.sha);
       if (!entries) {
         const tree = record(await get(`/git/trees/${entry.sha}`));
@@ -78,16 +110,20 @@ async function treeLookup(get: Get, base: string, head: string) {
           if (typeof item.path !== 'string' || typeof item.mode !== 'string') {
             throw new Error('Git 트리 엔트리의 경로 또는 모드가 없습니다.');
           }
-          entries.set(item.path, { sha: sha(item.sha), mode: item.mode });
+          entries.set(item.path, { sha: sha(item.sha), mode: item.mode, size: count(item.size) ? item.size : undefined });
         }
         cache.set(entry.sha, entries);
       }
       const child = entries.get(part);
-      if (!child) throw new Error(`파일의 Git 객체를 확인할 수 없습니다. 파일 ${path}`);
+      if (!child) {
+        if (allowMissing) return undefined;
+        throw new Error(`파일의 Git 객체를 확인할 수 없습니다. 파일 ${path}`);
+      }
       entry = child;
     }
     return entry;
-  };
+  }
+  return lookup;
 }
 
 export async function loadChanges(get: Get, number: number, expectedFiles: number): Promise<Change[]> {
@@ -113,8 +149,7 @@ export async function loadChanges(get: Get, number: number, expectedFiles: numbe
       const { filename, status, additions, deletions, previous_filename: previous } = file;
       if (typeof filename !== 'string' || !filename || seen.has(filename) ||
           typeof status !== 'string' || !statuses.has(status) || !count(additions) || !count(deletions) ||
-          (file.changes !== undefined && file.changes !== additions + deletions) ||
-          file.truncated === true) {
+          (file.changes !== undefined && file.changes !== additions + deletions)) {
         throw new Error(`누락, 중복 또는 손상된 PR 파일 정보입니다. 파일 ${String(filename)}`);
       }
       if ((status === 'renamed' || status === 'copied') && (typeof previous !== 'string' || !previous)) {
@@ -122,7 +157,17 @@ export async function loadChanges(get: Get, number: number, expectedFiles: numbe
       }
       seen.add(filename);
       let patch: string;
-      if (additions || deletions) {
+      // REST may return a missing or partial patch for large generated files.
+      // Derive every added line from the verified head blob instead of trusting that patch.
+      if (isAddedLockfile(filename, status) && additions > 0) {
+        lookup ??= await treeLookup(get, initial.base, initial.head);
+        if (deletions || await lookup(filename, 'old', true)) {
+          throw new Error(`추가 상태와 기준 트리가 일치하지 않습니다. 파일 ${filename}`);
+        }
+        patch = await addedLockPatch(get, await lookup(filename, 'new'), sha(file.sha), additions, filename);
+      } else if (file.truncated === true) {
+        throw new Error(`불완전한 diff이므로 검토를 완료할 수 없습니다. 파일 ${filename}`);
+      } else if (additions || deletions) {
         if (typeof file.patch !== 'string') throw new Error(`변경 내용의 diff가 없습니다. 파일 ${filename}`);
         verifyPatch(file.patch, additions, deletions, filename);
         patch = file.patch;
