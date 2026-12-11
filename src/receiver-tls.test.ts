@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
-import type { IncomingMessage } from 'node:http';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import type { IncomingMessage, OutgoingHttpHeaders } from 'node:http';
 import { get } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { startReceiver } from './receiver.ts';
 import { loadReceiverTls } from './receiver-tls.ts';
 
-test('인증서와 일치하는 HTTPS 주소에서 Secure 세션 쿠키를 발급한다', async (t) => {
+test('HTTPS 수신 서버가 Safari 세션과 앱의 영상 접근을 인증한다', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'receiver-tls-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const host = '127.0.0.1';
@@ -23,14 +23,48 @@ test('인증서와 일치하는 HTTPS 주소에서 Secure 세션 쿠키를 발�
   assert.deepEqual(addresses, [host]);
   const receiver = await startReceiver({ directory, host, port: 0, token: 'test', tls: { cert, key } });
   t.after(() => receiver.close());
-  const response = await new Promise<IncomingMessage>((resolve, reject) => {
-    get(`https://${host}:${receiver.port}/?key=test`, { ca: cert }, resolve).on('error', reject);
-  });
+  function request(path: string, headers: OutgoingHttpHeaders = {}, method = 'GET') {
+    return new Promise<IncomingMessage>((resolve, reject) => {
+      get(`https://${host}:${receiver.port}${path}`, { ca: cert, headers, method }, resolve).on('error', reject);
+    });
+  }
+  const response = await request('/?key=test');
   response.resume();
   assert.equal(response.statusCode, 303);
   assert.equal(response.headers.location, '/');
   const cookie = response.headers['set-cookie']?.[0] ?? '';
   for (const attribute of ['Secure', 'HttpOnly', 'SameSite=Strict']) {
     assert.ok(cookie.split('; ').includes(attribute), attribute);
+  }
+  const filename = 'impact-test.mp4';
+  await writeFile(join(directory, filename), Buffer.from([1, 2, 3]));
+  receiver.publish(filename);
+  const videoPath = '/clips/' + filename;
+  const native = { Authorization: 'Bearer test' };
+  const safari = { Cookie: cookie.split(';')[0] };
+  for (const headers of [native, safari]) {
+    const event = await request('/events', headers);
+    try {
+      assert.equal(event.statusCode, 200);
+      assert.equal(event.headers['content-type'], 'text/event-stream');
+      for await (const chunk of event) {
+        assert.ok(chunk.toString().includes(videoPath));
+        break;
+      }
+    } finally {
+      event.destroy();
+    }
+    const clip = await request(videoPath, { ...headers, Range: 'bytes=1-2' });
+    assert.equal(clip.statusCode, 206);
+    const chunks: Buffer[] = [];
+    for await (const chunk of clip) chunks.push(chunk);
+    assert.deepEqual(Buffer.concat(chunks), Buffer.from([2, 3]));
+  }
+  for (const [path, headers] of [
+    ['/events', {}], [videoPath, { Authorization: 'Bearer incorrect' }], ['/', native], ['/receiver.js', native],
+  ] as const) {
+    const denied = await request(path, headers, 'HEAD');
+    denied.resume();
+    assert.equal(denied.statusCode, 403);
   }
 });

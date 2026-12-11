@@ -128,7 +128,12 @@ export async function startReceiver({ directory, host, port, token, tls }: Recei
       res.writeHead(303, { 'Set-Cookie': cookie + '; Path=/; Secure; HttpOnly; SameSite=Strict', Location: '/' }).end();
       return;
     }
-    if (!req.headers.cookie?.split(';').some(part => part.trim() === cookie)) {
+    const filename = url.pathname.slice('/clips/'.length);
+    const isPublishedClip = url.pathname.startsWith('/clips/') && published.has(filename);
+    const hasSession = req.headers.cookie?.split(';').some(part => part.trim() === cookie);
+    const appToken = req.headers.authorization?.match(/^Bearer +([^ ]+)$/i)?.[1];
+    const hasAppAccess = (url.pathname === '/events' || isPublishedClip) && appToken === token;
+    if (!hasSession && !hasAppAccess) {
       res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
         .end('맥북 터미널에 표시된 수신 주소를 열어 주세요.');
       return;
@@ -150,8 +155,7 @@ export async function startReceiver({ directory, host, port, token, tls }: Recei
       sendEvent(res, 'data: ' + JSON.stringify(latest) + '\n\n');
       return;
     }
-    const filename = url.pathname.slice('/clips/'.length);
-    if (url.pathname.startsWith('/clips/') && published.has(filename)) {
+    if (isPublishedClip) {
       await sendClip(req, res, join(directory, filename));
       return;
     }
