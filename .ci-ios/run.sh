@@ -19,5 +19,9 @@ curl -fsS -H 'expo-platform: ios' -H 'accept: application/expo+json' http://127.
 bundle_url=$(node -e 'const j=JSON.parse(require("fs").readFileSync("/tmp/ios-impact-manifest")); console.log(j.launchAsset.url)')
 curl -fsS --max-time 180 "$bundle_url" -o /tmp/ios-impact.bundle
 test -s /tmp/ios-impact.bundle
+swiftc -O .ci-ios/read.swift -o /tmp/ios-impact-read
 xcrun simctl openurl "$SIM_ID" exp://127.0.0.1:8081
-/tmp/ios-impact-py/bin/python .ci-ios/ui.py || { tail -24 /tmp/ios-impact-metro.log; cat /tmp/ios-impact-server.log; exit 1; }
+if ! /tmp/ios-impact-py/bin/python .ci-ios/vision-ui.py; then
+  echo 'Retry UI via accessibility after native screenshots'
+  /tmp/ios-impact-py/bin/python .ci-ios/ui.py || { tail -24 /tmp/ios-impact-metro.log; cat /tmp/ios-impact-server.log; exit 1; }
+fi

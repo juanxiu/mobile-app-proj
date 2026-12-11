@@ -9,7 +9,8 @@ def cmd(*args, must=True):
     return subprocess.run(args, text=True, capture_output=True, check=must, timeout=35)
 
 def tree():
-    result=cmd('axe','describe-ui','--udid',uid,must=False)
+    try: result=cmd('axe','describe-ui','--udid',uid,must=False)
+    except subprocess.TimeoutExpired: return []
     if result.returncode: return []
     try: base=json.loads(result.stdout)
     except ValueError: return []
