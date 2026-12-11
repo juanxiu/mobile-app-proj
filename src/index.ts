@@ -22,7 +22,12 @@ async function main() {
   const token = randomBytes(24).toString('hex');
   const tlsDirectory = process.env.IMPACT_TLS_DIR || join(homedir(), '.config', 'mobile-app-proj', 'tls');
   const { cert, key, addresses } = await loadReceiverTls(tlsDirectory, host);
-  const receiver = await startReceiver({ directory, host, port, token, tls: { cert, key } });
+  const receiver = await startReceiver({
+    directory, host, port, token, tls: { cert, key },
+    onPairRequest(code) {
+      console.log(`아이폰 연결 요청 · 확인 번호 ${code}. 아이폰 화면의 번호가 같으면 y, 거절하려면 n을 입력하고 Enter를 누르세요.`);
+    },
+  });
   console.log('같은 Wi-Fi에 연결한 아이폰의 Safari에서 수신 주소를 여세요.');
   for (const address of addresses) {
     const name = address.includes(':') ? `[${address}]` : address;
@@ -63,8 +68,18 @@ async function main() {
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   console.log('아이폰 화면을 열었으면 이 터미널에서 Enter를 누르세요. 종료는 Ctrl+C입니다.');
-  terminal.on('line', () => {
-    if (capture || controller.signal.aborted) return;
+  terminal.on('line', (line) => {
+    const answer = line.trim().toLowerCase();
+    if (receiver.awaitingPairing) {
+      if (answer === 'y' || answer === 'n') {
+        receiver.confirmPairing(answer === 'y');
+        console.log(answer === 'y' ? '아이폰 연결을 승인했습니다.' : '아이폰 연결을 거절했습니다.');
+      } else {
+        console.log('연결 요청을 승인하려면 y, 거절하려면 n을 입력하세요.');
+      }
+      return;
+    }
+    if (answer || capture || controller.signal.aborted) return;
     capture = recordEvent().catch(error => {
       if (!controller.signal.aborted) console.error(`녹화 실패: ${error.message}`);
     }).finally(() => { capture = undefined; });
