@@ -7,8 +7,12 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild-wasm';
+import { createAppPairing } from './app-pairing.ts';
 
-type ReceiverOptions = { directory: string; host: string; port: number; token: string; tls: { cert: Buffer; key: Buffer } };
+type ReceiverOptions = {
+  directory: string; host: string; port: number; token: string; tls: { cert: Buffer; key: Buffer };
+  onPairRequest?: (code: string) => void;
+};
 type Clip = { filename: string; url: string; savedAt: number };
 
 const CLIP_FILENAME_PATTERN = /^impact-[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.mp4$/;
@@ -98,13 +102,14 @@ async function loadReceiverAssets() {
   return assets;
 }
 
-export async function startReceiver({ directory, host, port, token, tls }: ReceiverOptions) {
+export async function startReceiver({ directory, host, port, token, tls, onPairRequest }: ReceiverOptions) {
   if (!token) throw new Error('수신 주소에 연결 키가 필요합니다.');
   const assets = await loadReceiverAssets();
   let latest = await latestOnDisk(directory);
   const published = new Set(latest ? [latest.filename] : []);
   const clients = new Set<ServerResponse>();
   const cookie = 'impact_session=' + randomBytes(32).toString('hex');
+  const pairing = createAppPairing(onPairRequest);
 
   function sendEvent(client: ServerResponse, payload: string) {
     if (client.destroyed || !client.write(payload)) {
@@ -119,11 +124,15 @@ export async function startReceiver({ directory, host, port, token, tls }: Recei
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+    const url = new URL(req.url ?? '/', 'https://localhost');
+    if (url.pathname === '/pair') {
+      pairing.request(req, res);
+      return;
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { Allow: 'GET, HEAD' }).end();
       return;
     }
-    const url = new URL(req.url ?? '/', 'https://localhost');
     if (url.pathname === '/' && url.searchParams.get('key') === token) {
       res.writeHead(303, { 'Set-Cookie': cookie + '; Path=/; Secure; HttpOnly; SameSite=Strict', Location: '/' }).end();
       return;
@@ -132,7 +141,8 @@ export async function startReceiver({ directory, host, port, token, tls }: Recei
     const isPublishedClip = url.pathname.startsWith('/clips/') && published.has(filename);
     const hasSession = req.headers.cookie?.split(';').some(part => part.trim() === cookie);
     const appToken = req.headers.authorization?.match(/^Bearer +([^ ]+)$/i)?.[1];
-    const hasAppAccess = (url.pathname === '/events' || isPublishedClip) && appToken === token;
+    const hasAppAccess = (url.pathname === '/events' || isPublishedClip) &&
+      (appToken === token || pairing.authorize(appToken));
     if (!hasSession && !hasAppAccess) {
       res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
         .end('맥북 터미널에 표시된 수신 주소를 열어 주세요.');
@@ -183,6 +193,8 @@ export async function startReceiver({ directory, host, port, token, tls }: Recei
   heartbeat.unref();
   return {
     port: address.port,
+    get awaitingPairing() { return pairing.waiting; },
+    confirmPairing: pairing.confirm,
     // The recorder calls this only after atomically moving the finished MP4 into place.
     publish(filename: string) {
       if (!CLIP_FILENAME_PATTERN.test(filename)) throw new Error('지원하지 않는 사건 영상 파일명입니다.');
@@ -192,6 +204,7 @@ export async function startReceiver({ directory, host, port, token, tls }: Recei
       for (const client of clients) sendEvent(client, 'data: ' + JSON.stringify(latest) + '\n\n');
     },
     async close() {
+      pairing.confirm(false);
       clearInterval(heartbeat);
       for (const client of clients) client.end();
       await new Promise<void>((resolve, reject) => {

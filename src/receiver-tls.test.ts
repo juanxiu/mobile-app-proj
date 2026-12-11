@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, OutgoingHttpHeaders } from 'node:http';
 import { get } from 'node:https';
@@ -21,7 +22,11 @@ test('HTTPS 수신 서버가 Safari 세션과 앱의 영상 접근을 인증한�
   await assert.rejects(loadReceiverTls(directory, '127.0.0.2'), /접속 주소/);
   const { cert, key, addresses } = await loadReceiverTls(directory, host);
   assert.deepEqual(addresses, [host]);
-  const receiver = await startReceiver({ directory, host, port: 0, token: 'test', tls: { cert, key } });
+  const prompts = new EventEmitter();
+  const receiver = await startReceiver({
+    directory, host, port: 0, token: 'test', tls: { cert, key },
+    onPairRequest: code => { prompts.emit('code', code); },
+  });
   t.after(() => receiver.close());
   function request(path: string, headers: OutgoingHttpHeaders = {}, method = 'GET') {
     return new Promise<IncomingMessage>((resolve, reject) => {
@@ -42,7 +47,9 @@ test('HTTPS 수신 서버가 Safari 세션과 앱의 영상 접근을 인증한�
   const videoPath = '/clips/' + filename;
   const native = { Authorization: 'Bearer test' };
   const safari = { Cookie: cookie.split(';')[0] };
-  for (const headers of [native, safari]) {
+  const pairedToken = await checkMacApproval();
+  const pairedApp = { Authorization: 'Bearer ' + pairedToken };
+  for (const headers of [native, safari, pairedApp]) {
     const event = await request('/events', headers);
     try {
       assert.equal(event.statusCode, 200);
@@ -62,9 +69,52 @@ test('HTTPS 수신 서버가 Safari 세션과 앱의 영상 접근을 인증한�
   }
   for (const [path, headers] of [
     ['/events', {}], [videoPath, { Authorization: 'Bearer incorrect' }], ['/', native], ['/receiver.js', native],
+    ['/', pairedApp], ['/?key=' + pairedToken, {}],
   ] as const) {
     const denied = await request(path, headers, 'HEAD');
     denied.resume();
     assert.equal(denied.statusCode, 403);
+  }
+
+  async function checkMacApproval(): Promise<string> {
+    async function startPair() {
+      const prompt = once(prompts, 'code');
+      const response = request('/pair', { 'X-Impact-Pair-Code': '012345' }, 'POST');
+      assert.deepEqual(await prompt, ['012345']);
+      return { response };
+    }
+    const malformed = await request('/pair', { 'X-Impact-Pair-Code': 'invalid' }, 'POST');
+    malformed.resume();
+    assert.equal(malformed.statusCode, 400);
+    const denied = await startPair();
+    assert.equal(receiver.awaitingPairing, true);
+    const busy = await request('/pair', { 'X-Impact-Pair-Code': '999999' }, 'POST');
+    busy.resume();
+    assert.equal(busy.statusCode, 409);
+    receiver.confirmPairing(false);
+    const rejection = await denied.response;
+    rejection.resume();
+    assert.equal(rejection.statusCode, 403);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const expired = await startPair();
+      t.mock.timers.tick(60_000);
+      const timeout = await expired.response;
+      timeout.resume();
+      assert.equal(timeout.statusCode, 408);
+      assert.equal(receiver.awaitingPairing, false);
+    } finally {
+      t.mock.timers.reset();
+    }
+    const accepted = await startPair();
+    receiver.confirmPairing(true);
+    assert.equal(receiver.awaitingPairing, false);
+    const result = await accepted.response;
+    assert.equal(result.statusCode, 200);
+    let body = '';
+    for await (const chunk of result) body += chunk;
+    const { token } = JSON.parse(body);
+    assert.match(token, /^[a-f0-9]{64}$/);
+    return token;
   }
 });
