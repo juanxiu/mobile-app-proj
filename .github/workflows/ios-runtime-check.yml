@@ -1,0 +1,39 @@
+name: iOS simulator playback verification
+on:
+  push:
+    branches: [codex/ios-runtime-verification]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 24
+    env:
+      CI: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      EXPO_NO_TELEMETRY: "1"
+      EXPO_PUBLIC_RECEIVER_HOST: "127.0.0.1"
+      EXPO_PUBLIC_RECEIVER_PORT: "3030"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+      - run: |
+          git diff --exit-code 2b94ab61ef27c2eb945697a3c43de8118a07d011 -- mobile src scripts public README.md package.json package-lock.json
+        name: Verify submitted source matches the reviewed app commit
+      - name: Start iPhone and install Expo Go SDK 58
+        run: bash .ci-ios/prepare.sh
+      - name: Open the submitted app, approve pairing and play the test clip
+        run: bash .ci-ios/run.sh
+      - name: Save simulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-playback-evidence
+          path: /tmp/ios-impact-evidence/
+          retention-days: 2
+          if-no-files-found: ignore
